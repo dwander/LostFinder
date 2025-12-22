@@ -47,25 +47,41 @@ pub struct BackupResult {
     pub failed: usize,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ExtractResult {
+    pub files: Vec<String>,
+    #[serde(rename = "folderName")]
+    pub folder_name: Option<String>,
+}
+
 #[tauri::command]
-async fn extract_failed_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
-    // 네이버 웍스 웹뷰에서 실패 파일 목록 추출
+async fn extract_failed_files(app: tauri::AppHandle) -> Result<ExtractResult, String> {
+    // 네이버 웍스 웹뷰에서 실패 파일 목록 및 폴더명 추출
     let webview = app
         .get_webview("naver-works")
         .ok_or("네이버 웍스 웹뷰가 열려있지 않습니다. 먼저 네이버 웍스를 열어주세요.")?;
 
-    // JavaScript로 실패 파일 목록 추출하고 window.__LOSTFINDER_RESULT__에 저장
+    // JavaScript로 실패 파일 목록과 폴더명 추출하고 window.__LOSTFINDER_RESULT__에 저장
     let extract_js = r#"
         (function() {
-            const failedFiles = [];
+            const result = { files: [], folderName: null };
+
+            // 파일 목록 추출
             const items = document.querySelectorAll('.ly_upload_fail .upload_list li .info_area .title');
             items.forEach(item => {
                 const fileName = item.getAttribute('title') || item.textContent;
                 if (fileName) {
-                    failedFiles.push(fileName.trim());
+                    result.files.push(fileName.trim());
                 }
             });
-            window.__LOSTFINDER_RESULT__ = JSON.stringify(failedFiles);
+
+            // 폴더명 추출 (.target_location .file_name)
+            const folderEl = document.querySelector('.ly_upload_fail .target_location .file_name');
+            if (folderEl) {
+                result.folderName = folderEl.textContent.trim();
+            }
+
+            window.__LOSTFINDER_RESULT__ = JSON.stringify(result);
         })()
     "#;
 
@@ -121,23 +137,57 @@ async fn extract_failed_files(app: tauri::AppHandle) -> Result<Vec<String>, Stri
 
         let result: String = rx.await.map_err(|_| "결과 수신 실패".to_string())?;
 
-        let file_names: Vec<String> =
+        let extract_result: ExtractResult =
             serde_json::from_str(&result).map_err(|e| format!("JSON 파싱 실패: {}", e))?;
 
-        if file_names.is_empty() {
+        if extract_result.files.is_empty() {
             return Err(
                 "실패한 파일을 찾을 수 없습니다. 업로드 실패 창이 열려있는지 확인해주세요."
                     .to_string(),
             );
         }
 
-        Ok(file_names)
+        Ok(extract_result)
     }
 
     #[cfg(not(target_os = "windows"))]
     {
         Err("이 기능은 현재 Windows에서만 지원됩니다.".to_string())
     }
+}
+
+/// 폴더명으로 상위 폴더에서 해당 폴더를 찾아 반환
+#[tauri::command]
+fn find_folder_by_name(base_path: String, folder_name: String) -> Option<String> {
+    let base = Path::new(&base_path);
+
+    // 현재 폴더의 이름과 일치하면 현재 폴더 반환
+    if let Some(current_name) = base.file_name() {
+        if current_name.to_string_lossy() == folder_name {
+            return Some(base_path);
+        }
+    }
+
+    // 부모 폴더로 올라가며 탐색
+    let mut current = base.to_path_buf();
+    while let Some(parent) = current.parent() {
+        // 부모 폴더의 하위 폴더들을 검색
+        if let Ok(entries) = fs::read_dir(parent) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if let Some(name) = path.file_name() {
+                        if name.to_string_lossy() == folder_name {
+                            return Some(path.to_string_lossy().to_string());
+                        }
+                    }
+                }
+            }
+        }
+        current = parent.to_path_buf();
+    }
+
+    None
 }
 
 /// 개발용: 테스트 실패 목록 HTML 토글 (삽입/제거)
@@ -161,8 +211,12 @@ async fn toggle_test_failure_html(app: tauri::AppHandle) -> Result<bool, String>
             div.className = 'wbds_layer_common ly_upload_fail';
             div.style.cssText = 'position:fixed;top:50px;left:50px;z-index:9999;background:white;border:1px solid #ccc;padding:10px;max-height:80vh;overflow:auto;';
             div.innerHTML = `
-                <div class="layer_head"><strong class="title">테스트 실패 목록</strong></div>
+                <div class="layer_head"><strong class="title"><span>올리기 실패</span><em>36</em></strong></div>
                 <div class="layer_body"><div class="layer_content">
+                    <div class="target_location"><div class="wbds_box_cover">
+                        <span class="wbds_folder"><i class="blind">드라이브</i></span>
+                        <span class="file_name">2025.12.21 14시30분 센텀 더스카이(윤정우 김보미) - 안현우(4954) 부케샷X</span>
+                    </div></div>
                     <ul class="upload_list">
                         <li><div class="info_area"><strong class="title" title="M4_00659.JPG">M4_00659.JPG</strong></div></li>
                         <li><div class="info_area"><strong class="title" title="N4_00294.JPG">N4_00294.JPG</strong></div></li>
@@ -558,6 +612,7 @@ pub fn run() {
             backup_files,
             open_folder,
             find_valid_parent_path,
+            find_folder_by_name,
             show_naver_works_webview,
             hide_naver_works_webview,
             get_naver_works_visibility,

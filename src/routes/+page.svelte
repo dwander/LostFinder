@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
   import { load, Store } from '@tauri-apps/plugin-store';
+  import { confirm } from '@tauri-apps/plugin-dialog';
   import { onMount, onDestroy } from 'svelte';
   import FolderPicker from '$lib/components/FolderPicker.svelte';
   import FileList from '$lib/components/FileList.svelte';
@@ -12,6 +13,11 @@
     found: boolean;
     sourcePath?: string;
     relativePath?: string;
+  }
+
+  interface ExtractResult {
+    files: string[];
+    folderName: string | null;
   }
 
   interface AppSettings {
@@ -42,6 +48,7 @@
   let unlistenVisibility: (() => void) | null = null;
   let unlistenProgress: (() => void) | null = null;
   let failureDetectionInterval: ReturnType<typeof setInterval> | null = null;
+
 
   // 웹뷰 영역 참조 및 리사이즈 관련
   let browserAreaRef: HTMLDivElement | null = null;
@@ -274,13 +281,45 @@
     isProcessing = true;
     status = '실패 목록 추출 중...';
     try {
-      const files: string[] = await invoke('extract_failed_files');
+      const extractResult: ExtractResult = await invoke('extract_failed_files');
+      const files = extractResult.files;
+      const folderName = extractResult.folderName;
+
       if (files.length === 0) {
         status = '실패한 파일을 찾지 못했습니다.';
         return;
       }
-      if (sourcePath) {
-        const result = await invoke('find_files', { sourcePath, fileNames: files }) as FailedFile[];
+
+      let effectiveSourcePath = sourcePath;
+
+      // 폴더명이 10글자 이상이고 현재 원본 폴더와 다른 경우 폴더 탐색
+      if (folderName && folderName.length >= 10 && sourcePath) {
+        const currentFolderName = sourcePath.split(/[/\\]/).pop() || '';
+        if (currentFolderName !== folderName) {
+          // 상위 폴더에서 해당 폴더 찾기
+          const foundPath = await invoke<string | null>('find_folder_by_name', {
+            basePath: sourcePath,
+            folderName: folderName
+          });
+
+          if (foundPath && foundPath !== sourcePath) {
+            // 시스템 확인 다이얼로그로 폴더 변경 여부 확인
+            const shouldChange = await confirm(
+              `원본 폴더를 변경하시겠습니까?\n\n감지된 폴더: ${folderName}\n찾은 경로: ${foundPath}`,
+              { title: '원본 폴더 변경', kind: 'info', okLabel: '변경', cancelLabel: '유지' }
+            );
+
+            if (shouldChange) {
+              handleSourcePathChange(foundPath);
+              effectiveSourcePath = foundPath;
+              status = '원본 폴더가 변경되었습니다.';
+            }
+          }
+        }
+      }
+
+      if (effectiveSourcePath) {
+        const result = await invoke('find_files', { sourcePath: effectiveSourcePath, fileNames: files }) as FailedFile[];
         failedFiles = result;
         status = files.length + '개 파일 중 ' + result.filter(f => f.found).length + '개 찾음';
       } else {
