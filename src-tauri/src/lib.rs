@@ -99,13 +99,27 @@ fn open_folder(path: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn find_valid_parent_path(path: String) -> Option<String> {
+    let mut current = Path::new(&path).to_path_buf();
+    while !current.exists() {
+        if let Some(parent) = current.parent() {
+            current = parent.to_path_buf();
+        } else {
+            return None;
+        }
+    }
+    current.to_str().map(|s| s.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
-        .invoke_handler(tauri::generate_handler![extract_failed_files, find_files, backup_files, open_folder])
+        .plugin(tauri_plugin_store::Builder::default().build())
+        .invoke_handler(tauri::generate_handler![extract_failed_files, find_files, backup_files, open_folder, find_valid_parent_path])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
