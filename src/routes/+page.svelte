@@ -1,7 +1,6 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import { listen } from '@tauri-apps/api/event';
-  import { load, Store } from '@tauri-apps/plugin-store';
   import { confirm } from '@tauri-apps/plugin-dialog';
   import { onMount, onDestroy } from 'svelte';
   import FolderPicker from '$lib/components/FolderPicker.svelte';
@@ -46,7 +45,6 @@
   let isProcessing = $state(false);
   let naverWorksVisible = $state(false);
   let progress = $state<number | null>(null);
-  let store: Store | null = null;
   let unlistenVisibility: (() => void) | null = null;
   let unlistenProgress: (() => void) | null = null;
   let failureDetectionInterval: ReturnType<typeof setInterval> | null = null;
@@ -179,33 +177,30 @@
 
   async function loadSettings() {
     try {
-      store = await load('settings.json');
-      const settings = await store.get<AppSettings>('appSettings');
-      if (settings) {
-        naverDriveUrl = settings.naverDriveUrl || '';
-        autoBackupPath = settings.autoBackupPath ?? true;
-        showTestButton = settings.showTestButton ?? false;
+      const settings = await invoke<AppSettings>('load_settings');
+      naverDriveUrl = settings.naverDriveUrl || '';
+      autoBackupPath = settings.autoBackupPath ?? true;
+      showTestButton = settings.showTestButton ?? false;
 
-        // 원본 폴더 유효성 검사 - 존재하지 않으면 부모 폴더 탐색
-        if (settings.sourcePath) {
-          const validPath = await invoke<string | null>('find_valid_parent_path', { path: settings.sourcePath });
-          if (validPath) {
-            sourcePath = validPath;
-            if (validPath !== settings.sourcePath) {
-              status = `원본 폴더가 이동됨. 가장 가까운 폴더로 설정: ${validPath}`;
-            }
+      // 원본 폴더 유효성 검사 - 존재하지 않으면 부모 폴더 탐색
+      if (settings.sourcePath) {
+        const validPath = await invoke<string | null>('find_valid_parent_path', { path: settings.sourcePath });
+        if (validPath) {
+          sourcePath = validPath;
+          if (validPath !== settings.sourcePath) {
+            status = `원본 폴더가 이동됨. 가장 가까운 폴더로 설정: ${validPath}`;
           }
         }
+      }
 
-        // 백업 폴더도 유효성 검사
-        if (settings.backupPath && !autoBackupPath) {
-          const validBackupPath = await invoke<string | null>('find_valid_parent_path', { path: settings.backupPath });
-          if (validBackupPath) {
-            backupPath = validBackupPath;
-          }
-        } else if (autoBackupPath && sourcePath) {
-          backupPath = sourcePath + '_backup';
+      // 백업 폴더도 유효성 검사
+      if (settings.backupPath && !autoBackupPath) {
+        const validBackupPath = await invoke<string | null>('find_valid_parent_path', { path: settings.backupPath });
+        if (validBackupPath) {
+          backupPath = validBackupPath;
         }
+      } else if (autoBackupPath && sourcePath) {
+        backupPath = sourcePath + '_backup';
       }
     } catch (error) {
       console.error('설정 로드 실패:', error);
@@ -213,15 +208,16 @@
   }
 
   async function saveSettings() {
-    if (!store) return;
     try {
-      await store.set('appSettings', {
-        sourcePath,
-        backupPath,
-        autoBackupPath,
-        naverDriveUrl,
-        showTestButton
-      } as AppSettings);
+      await invoke('save_settings', {
+        settings: {
+          sourcePath,
+          backupPath,
+          autoBackupPath,
+          naverDriveUrl,
+          showTestButton
+        }
+      });
     } catch (error) {
       console.error('설정 저장 실패:', error);
     }

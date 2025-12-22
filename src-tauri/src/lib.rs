@@ -47,6 +47,55 @@ pub struct BackupResult {
     pub failed: usize,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    #[serde(default)]
+    pub source_path: String,
+    #[serde(default)]
+    pub backup_path: String,
+    #[serde(default = "default_true")]
+    pub auto_backup_path: bool,
+    #[serde(default)]
+    pub naver_drive_url: String,
+    #[serde(default)]
+    pub show_test_button: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// 실행 파일 위치의 설정 파일 경로 반환
+fn get_settings_path() -> std::path::PathBuf {
+    let exe_path = std::env::current_exe().unwrap_or_default();
+    let exe_dir = exe_path.parent().unwrap_or(Path::new("."));
+    exe_dir.join("lostfinder.conf")
+}
+
+#[tauri::command]
+fn load_settings() -> AppSettings {
+    let settings_path = get_settings_path();
+    if settings_path.exists() {
+        match fs::read_to_string(&settings_path) {
+            Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
+            Err(_) => AppSettings::default(),
+        }
+    } else {
+        AppSettings::default()
+    }
+}
+
+#[tauri::command]
+fn save_settings(settings: AppSettings) -> Result<(), String> {
+    let settings_path = get_settings_path();
+    let json = serde_json::to_string_pretty(&settings)
+        .map_err(|e| format!("설정 직렬화 실패: {}", e))?;
+    fs::write(&settings_path, json)
+        .map_err(|e| format!("설정 저장 실패: {}", e))?;
+    Ok(())
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ExtractResult {
     pub files: Vec<String>,
@@ -627,6 +676,8 @@ pub fn run() {
             open_folder,
             find_valid_parent_path,
             find_folder_by_name,
+            load_settings,
+            save_settings,
             show_naver_works_webview,
             hide_naver_works_webview,
             get_naver_works_visibility,
