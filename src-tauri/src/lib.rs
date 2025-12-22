@@ -203,6 +203,8 @@ async fn toggle_test_failure_html(app: tauri::AppHandle) -> Result<bool, String>
             const existing = document.querySelector('.ly_upload_fail');
             if (existing) {
                 existing.remove();
+                // 감지 상태 리셋 (다음에 레이어가 다시 나타나면 감지 가능하도록)
+                window.__LOSTFINDER_PROCESSED__ = false;
                 return 'removed';
             }
 
@@ -230,6 +232,7 @@ async fn toggle_test_failure_html(app: tauri::AppHandle) -> Result<bool, String>
                 </div></div>
             `;
             document.body.appendChild(div);
+            // 감지 상태는 MutationObserver가 설정할 예정
             return 'added';
         })()
     "#;
@@ -492,7 +495,21 @@ async fn check_failure_detected(app: tauri::AppHandle) -> Result<bool, String> {
         let tx: Arc<StdMutex<Option<tokio::sync::oneshot::Sender<String>>>> =
             Arc::new(StdMutex::new(Some(tx)));
 
-        let check_js = r#"window.__LOSTFINDER_FAILURE_DETECTED__ === true ? 'true' : 'false'"#;
+        // 레이어가 존재하고 아직 처리되지 않은 경우에만 true 반환
+        let check_js = r#"
+            (function() {
+                const layer = document.querySelector('.ly_upload_fail .upload_list li');
+                if (layer && !window.__LOSTFINDER_PROCESSED__) {
+                    window.__LOSTFINDER_PROCESSED__ = true;
+                    return 'true';
+                }
+                // 레이어가 없으면 처리 상태 리셋
+                if (!layer) {
+                    window.__LOSTFINDER_PROCESSED__ = false;
+                }
+                return 'false';
+            })()
+        "#;
 
         webview
             .with_webview(move |webview| {
@@ -520,9 +537,6 @@ async fn check_failure_detected(app: tauri::AppHandle) -> Result<bool, String> {
             .map_err(|e| format!("WebView 접근 실패: {}", e))?;
 
         let result: String = rx.await.map_err(|_| "결과 수신 실패".to_string())?;
-
-        // 결과 초기화 (한번 감지되면 리셋)
-        let _ = webview.eval("window.__LOSTFINDER_FAILURE_DETECTED__ = false;");
 
         Ok(result.contains("true"))
     }
