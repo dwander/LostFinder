@@ -28,17 +28,14 @@
     height: number;
   }
 
-  const DEFAULT_NAVER_DRIVE_URL = 'https://ndrive.naver.com';
-
   // Svelte 5 state
   let sourcePath = $state('');
   let backupPath = $state('');
   let autoBackupPath = $state(true);
-  let naverDriveUrl = $state(DEFAULT_NAVER_DRIVE_URL);
+  let naverDriveUrl = $state('');
   let failedFiles = $state<FailedFile[]>([]);
   let status = $state('준비됨');
   let isProcessing = $state(false);
-  let showSettings = $state(false);
   let naverWorksVisible = $state(false);
   let progress = $state<number | null>(null);
   let store: Store | null = null;
@@ -150,14 +147,6 @@
       setTimeout(() => startFailureDetection(), 1000);
     }
 
-    // URL이 설정되어 있으면 앱 시작 시 자동으로 네이버 웍스 열기
-    if (naverDriveUrl && !naverWorksVisible) {
-      // DOM이 완전히 렌더링된 후 열기
-      requestAnimationFrame(() => {
-        toggleNaverWorks();
-      });
-    }
-
     // 백업 진행률 이벤트 리스너
     unlistenProgress = await listen<{ current: number; total: number; percent: number; file_name: string }>('backup-progress', (event) => {
       progress = event.payload.percent;
@@ -184,7 +173,7 @@
       store = await load('settings.json');
       const settings = await store.get<AppSettings>('appSettings');
       if (settings) {
-        naverDriveUrl = settings.naverDriveUrl || DEFAULT_NAVER_DRIVE_URL;
+        naverDriveUrl = settings.naverDriveUrl || '';
         autoBackupPath = settings.autoBackupPath ?? true;
 
         // 원본 폴더 유효성 검사 - 존재하지 않으면 부모 폴더 탐색
@@ -252,10 +241,6 @@
   function handleNaverDriveUrlChange(e: Event) {
     naverDriveUrl = (e.target as HTMLInputElement).value;
     saveSettings();
-  }
-
-  function toggleSettings() {
-    showSettings = !showSettings;
   }
 
   function clearFiles() {
@@ -357,53 +342,20 @@
       <h1 class="text-lg font-bold text-gray-800">LostFinder</h1>
       <span class="text-xs text-gray-500">네이버 드라이브 업로드 실패 파일 복구 도구</span>
     </div>
-    <div class="flex items-center gap-1">
-      <button
-        onclick={toggleTestHtml}
-        disabled={isProcessing || !naverWorksVisible}
-        class="p-2 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-        title="개발용: 테스트 실패 목록 토글"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
-        </svg>
-      </button>
-      <button
-        onclick={toggleSettings}
-        class="p-2 rounded-md hover:bg-gray-100 transition-colors"
-        title="설정"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-        </svg>
-      </button>
-    </div>
+    <button
+      onclick={toggleTestHtml}
+      disabled={isProcessing || !naverWorksVisible}
+      class="p-2 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+      title="개발용: 테스트 실패 목록 토글"
+    >
+      <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+      </svg>
+    </button>
   </header>
 
   <main class="flex-1 flex flex-col p-4 gap-4 overflow-hidden">
-    {#if showSettings}
-    <section class="bg-white rounded-lg border border-gray-300 p-4 space-y-3">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-sm font-semibold text-gray-700">설정</h2>
-        <button onclick={toggleSettings} class="text-gray-400 hover:text-gray-600">
-          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <div class="space-y-2">
-        <label class="block text-sm font-medium text-gray-600">네이버 드라이브 URL</label>
-        <input
-          type="url"
-          value={naverDriveUrl}
-          oninput={handleNaverDriveUrlChange}
-          placeholder="https://ndrive.naver.com"
-          class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-      </div>
-
+    <section class="bg-white rounded-lg border border-gray-300 p-3 space-y-2">
       <FolderPicker label="원본 폴더" path={sourcePath} onSelect={handleSourcePathChange} disabled={isProcessing} />
       <FolderPicker label="백업 폴더" path={backupPath} onSelect={handleBackupPathChange} disabled={isProcessing || autoBackupPath} />
       <label class="flex items-center gap-2 ml-22 text-sm text-gray-600">
@@ -411,7 +363,6 @@
         원본 폴더 옆에 자동 생성
       </label>
     </section>
-    {/if}
 
     <section class="flex-1 flex gap-4 overflow-hidden">
       <div class="flex-1 flex flex-col bg-white rounded-lg border border-gray-300 overflow-hidden">
@@ -438,14 +389,22 @@
                 </svg>
               </div>
               <p class="text-gray-600 mb-4">네이버 웍스 드라이브를 열어<br/>파일을 업로드하고 실패 목록을 확인하세요</p>
+              <div class="mb-4 w-[640px]">
+                <input
+                  type="url"
+                  value={naverDriveUrl}
+                  oninput={handleNaverDriveUrlChange}
+                  class="w-full px-3 py-2 text-sm border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 {!naverDriveUrl ? 'border-red-400 bg-red-50' : 'border-gray-300'}"
+                  placeholder="접속 URL을 입력하세요"
+                />
+              </div>
               <button
                 onclick={toggleNaverWorks}
-                disabled={isProcessing}
+                disabled={isProcessing || !naverDriveUrl}
                 class="px-6 py-3 text-base font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed shadow-md transition-colors"
               >
                 네이버 웍스 열기
               </button>
-              <p class="text-xs text-gray-400 mt-4">창 왼쪽에 웹뷰로 표시됩니다</p>
             {/if}
           </div>
         </div>
