@@ -44,6 +44,7 @@
   let store: Store | null = null;
   let unlistenVisibility: (() => void) | null = null;
   let unlistenProgress: (() => void) | null = null;
+  let failureDetectionInterval: ReturnType<typeof setInterval> | null = null;
 
   // 웹뷰 영역 참조 및 리사이즈 관련
   let browserAreaRef: HTMLDivElement | null = null;
@@ -85,6 +86,39 @@
     window.addEventListener('resize', updateWebViewBounds);
   }
 
+  // 실패 레이어 감지 시작
+  async function startFailureDetection() {
+    try {
+      await invoke('setup_failure_detection');
+
+      // 폴링으로 실패 감지 확인 (500ms 간격)
+      if (failureDetectionInterval) {
+        clearInterval(failureDetectionInterval);
+      }
+      failureDetectionInterval = setInterval(async () => {
+        if (!naverWorksVisible || isProcessing) return;
+        try {
+          const detected = await invoke<boolean>('check_failure_detected');
+          if (detected) {
+            extractFailedFiles();
+          }
+        } catch {
+          // 무시
+        }
+      }, 500);
+    } catch (error) {
+      console.error('실패 감지 설정 오류:', error);
+    }
+  }
+
+  // 실패 레이어 감지 중지
+  function stopFailureDetection() {
+    if (failureDetectionInterval) {
+      clearInterval(failureDetectionInterval);
+      failureDetectionInterval = null;
+    }
+  }
+
   onMount(async () => {
     await loadSettings();
 
@@ -97,6 +131,11 @@
           updateWebViewBounds();
           setupResizeObserver();
         });
+        // 실패 감지 시작
+        setTimeout(() => startFailureDetection(), 1000);
+      } else {
+        // 웹뷰가 닫히면 감지 중지
+        stopFailureDetection();
       }
     });
 
@@ -107,6 +146,8 @@
         updateWebViewBounds();
         setupResizeObserver();
       });
+      // 실패 감지 시작
+      setTimeout(() => startFailureDetection(), 1000);
     }
 
     // URL이 설정되어 있으면 앱 시작 시 자동으로 네이버 웍스 열기
@@ -134,6 +175,7 @@
     if (resizeObserver) {
       resizeObserver.disconnect();
     }
+    stopFailureDetection();
     window.removeEventListener('resize', updateWebViewBounds);
   });
 
@@ -221,12 +263,11 @@
     status = '준비됨';
   }
 
-  async function injectTestHtml() {
+  async function toggleTestHtml() {
     try {
-      await invoke('inject_test_failure_html');
-      status = '테스트 실패 목록이 웹뷰에 삽입되었습니다.';
+      await invoke('toggle_test_failure_html');
     } catch (error) {
-      status = '테스트 삽입 오류: ' + error;
+      status = '테스트 토글 오류: ' + error;
     }
   }
 
@@ -318,10 +359,10 @@
     </div>
     <div class="flex items-center gap-1">
       <button
-        onclick={injectTestHtml}
+        onclick={toggleTestHtml}
         disabled={isProcessing || !naverWorksVisible}
         class="p-2 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-        title="개발용: 테스트 실패 목록 삽입"
+        title="개발용: 테스트 실패 목록 토글"
       >
         <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />

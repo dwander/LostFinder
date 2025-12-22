@@ -140,18 +140,21 @@ async fn extract_failed_files(app: tauri::AppHandle) -> Result<Vec<String>, Stri
     }
 }
 
-/// 개발용: 테스트 실패 목록 HTML을 웹뷰에 삽입
+/// 개발용: 테스트 실패 목록 HTML 토글 (삽입/제거)
 #[tauri::command]
-async fn inject_test_failure_html(app: tauri::AppHandle) -> Result<(), String> {
+async fn toggle_test_failure_html(app: tauri::AppHandle) -> Result<bool, String> {
     let webview = app
         .get_webview("naver-works")
         .ok_or("네이버 웍스 웹뷰가 열려있지 않습니다.")?;
 
-    let test_html = r#"
+    // 토글 로직: 있으면 제거, 없으면 생성
+    let toggle_js = r#"
         (function() {
-            // 기존 테스트 레이어 제거
             const existing = document.querySelector('.ly_upload_fail');
-            if (existing) existing.remove();
+            if (existing) {
+                existing.remove();
+                return 'removed';
+            }
 
             // 테스트 실패 레이어 생성
             const div = document.createElement('div');
@@ -173,14 +176,16 @@ async fn inject_test_failure_html(app: tauri::AppHandle) -> Result<(), String> {
                 </div></div>
             `;
             document.body.appendChild(div);
+            return 'added';
         })()
     "#;
 
     webview
-        .eval(test_html)
-        .map_err(|e| format!("테스트 HTML 삽입 실패: {}", e))?;
+        .eval(toggle_js)
+        .map_err(|e| format!("테스트 HTML 토글 실패: {}", e))?;
 
-    Ok(())
+    // 현재 상태 반환 (추가됨 = true, 제거됨 = false)
+    Ok(true)
 }
 
 #[tauri::command]
@@ -372,6 +377,108 @@ async fn show_naver_works_webview(app: tauri::AppHandle, url: String) -> Result<
     Ok(())
 }
 
+/// 네이버 웍스 웹뷰에 실패 레이어 감지 MutationObserver 주입
+#[tauri::command]
+async fn setup_failure_detection(app: tauri::AppHandle) -> Result<(), String> {
+    let webview = app
+        .get_webview("naver-works")
+        .ok_or("네이버 웍스 웹뷰가 열려있지 않습니다.")?;
+
+    // MutationObserver로 실패 레이어 감지
+    let observer_js = r#"
+        (function() {
+            if (window.__LOSTFINDER_OBSERVER__) return; // 이미 설정됨
+
+            const checkFailureLayer = () => {
+                const layer = document.querySelector('.ly_upload_fail .upload_list li');
+                if (layer) {
+                    window.__LOSTFINDER_FAILURE_DETECTED__ = true;
+                    // 커스텀 이벤트 발생
+                    window.dispatchEvent(new CustomEvent('lostfinder-failure-detected'));
+                }
+            };
+
+            // 초기 체크
+            checkFailureLayer();
+
+            // DOM 변화 감지
+            const observer = new MutationObserver((mutations) => {
+                checkFailureLayer();
+            });
+
+            observer.observe(document.body, {
+                childList: true,
+                subtree: true
+            });
+
+            window.__LOSTFINDER_OBSERVER__ = observer;
+        })()
+    "#;
+
+    webview
+        .eval(observer_js)
+        .map_err(|e| format!("Observer 주입 실패: {}", e))?;
+
+    Ok(())
+}
+
+/// 실패 레이어가 감지되었는지 확인
+#[tauri::command]
+async fn check_failure_detected(app: tauri::AppHandle) -> Result<bool, String> {
+    let webview = app
+        .get_webview("naver-works")
+        .ok_or("네이버 웍스 웹뷰가 열려있지 않습니다.")?;
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::{Arc, Mutex as StdMutex};
+        use tokio::sync::oneshot;
+
+        let (tx, rx) = oneshot::channel::<String>();
+        let tx: Arc<StdMutex<Option<tokio::sync::oneshot::Sender<String>>>> =
+            Arc::new(StdMutex::new(Some(tx)));
+
+        let check_js = r#"window.__LOSTFINDER_FAILURE_DETECTED__ === true ? 'true' : 'false'"#;
+
+        webview
+            .with_webview(move |webview| {
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+                use webview2_com::ExecuteScriptCompletedHandler;
+                use windows::core::HSTRING;
+
+                let tx_clone = tx.clone();
+
+                unsafe {
+                    let core: ICoreWebView2 = webview.controller().CoreWebView2().unwrap();
+                    let handler = ExecuteScriptCompletedHandler::create(Box::new(
+                        move |_error, result| {
+                            if let Some(tx) = tx_clone.lock().unwrap().take() {
+                                let _ = tx.send(result.to_string());
+                            }
+                            Ok(())
+                        },
+                    ));
+
+                    let script = HSTRING::from(check_js);
+                    core.ExecuteScript(&script, &handler).ok();
+                }
+            })
+            .map_err(|e| format!("WebView 접근 실패: {}", e))?;
+
+        let result: String = rx.await.map_err(|_| "결과 수신 실패".to_string())?;
+
+        // 결과 초기화 (한번 감지되면 리셋)
+        let _ = webview.eval("window.__LOSTFINDER_FAILURE_DETECTED__ = false;");
+
+        Ok(result.contains("true"))
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("이 기능은 현재 Windows에서만 지원됩니다.".to_string())
+    }
+}
+
 #[tauri::command]
 async fn hide_naver_works_webview(app: tauri::AppHandle) -> Result<(), String> {
     let state = app.state::<Mutex<NaverWorksState>>();
@@ -455,7 +562,9 @@ pub fn run() {
             hide_naver_works_webview,
             get_naver_works_visibility,
             update_naver_works_bounds,
-            inject_test_failure_html
+            toggle_test_failure_html,
+            setup_failure_detection,
+            check_failure_detected
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
