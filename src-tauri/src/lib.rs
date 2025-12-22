@@ -48,13 +48,139 @@ pub struct BackupResult {
 }
 
 #[tauri::command]
-fn extract_failed_files() -> Vec<String> {
-    vec![
-        "M4_00659.JPG".to_string(),
-        "N4_00294.JPG".to_string(),
-        "M4_00843.JPG".to_string(),
-        "M4_00864.JPG".to_string(),
-    ]
+async fn extract_failed_files(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    // 네이버 웍스 웹뷰에서 실패 파일 목록 추출
+    let webview = app
+        .get_webview("naver-works")
+        .ok_or("네이버 웍스 웹뷰가 열려있지 않습니다. 먼저 네이버 웍스를 열어주세요.")?;
+
+    // JavaScript로 실패 파일 목록 추출하고 window.__LOSTFINDER_RESULT__에 저장
+    let extract_js = r#"
+        (function() {
+            const failedFiles = [];
+            const items = document.querySelectorAll('.ly_upload_fail .upload_list li .info_area .title');
+            items.forEach(item => {
+                const fileName = item.getAttribute('title') || item.textContent;
+                if (fileName) {
+                    failedFiles.push(fileName.trim());
+                }
+            });
+            window.__LOSTFINDER_RESULT__ = JSON.stringify(failedFiles);
+        })()
+    "#;
+
+    webview
+        .eval(extract_js)
+        .map_err(|e| format!("JavaScript 실행 실패: {}", e))?;
+
+    // 짧은 대기 후 결과 가져오기
+    tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+
+    let get_result_js = r#"window.__LOSTFINDER_RESULT__ || '[]'"#;
+
+    // WebView2에서 ExecuteScript 사용하여 결과 가져오기
+    #[cfg(target_os = "windows")]
+    {
+        use std::sync::{Arc, Mutex as StdMutex};
+        use tokio::sync::oneshot;
+
+        let (tx, rx) = oneshot::channel::<String>();
+        let tx: Arc<StdMutex<Option<tokio::sync::oneshot::Sender<String>>>> =
+            Arc::new(StdMutex::new(Some(tx)));
+
+        webview
+            .with_webview(move |webview| {
+                use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+                use webview2_com::ExecuteScriptCompletedHandler;
+                use windows::core::HSTRING;
+
+                let tx_clone = tx.clone();
+
+                unsafe {
+                    let core: ICoreWebView2 = webview.controller().CoreWebView2().unwrap();
+                    let handler = ExecuteScriptCompletedHandler::create(Box::new(
+                        move |_error, result| {
+                            if let Some(tx) = tx_clone.lock().unwrap().take() {
+                                let result_str = result.to_string();
+                                // JSON 문자열에서 이스케이프된 따옴표 처리
+                                let cleaned = result_str
+                                    .trim_matches('"')
+                                    .replace("\\\"", "\"")
+                                    .replace("\\\\", "\\");
+                                let _ = tx.send(cleaned);
+                            }
+                            Ok(())
+                        },
+                    ));
+
+                    let script = HSTRING::from(get_result_js);
+                    core.ExecuteScript(&script, &handler).ok();
+                }
+            })
+            .map_err(|e| format!("WebView 접근 실패: {}", e))?;
+
+        let result: String = rx.await.map_err(|_| "결과 수신 실패".to_string())?;
+
+        let file_names: Vec<String> =
+            serde_json::from_str(&result).map_err(|e| format!("JSON 파싱 실패: {}", e))?;
+
+        if file_names.is_empty() {
+            return Err(
+                "실패한 파일을 찾을 수 없습니다. 업로드 실패 창이 열려있는지 확인해주세요."
+                    .to_string(),
+            );
+        }
+
+        Ok(file_names)
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("이 기능은 현재 Windows에서만 지원됩니다.".to_string())
+    }
+}
+
+/// 개발용: 테스트 실패 목록 HTML을 웹뷰에 삽입
+#[tauri::command]
+async fn inject_test_failure_html(app: tauri::AppHandle) -> Result<(), String> {
+    let webview = app
+        .get_webview("naver-works")
+        .ok_or("네이버 웍스 웹뷰가 열려있지 않습니다.")?;
+
+    let test_html = r#"
+        (function() {
+            // 기존 테스트 레이어 제거
+            const existing = document.querySelector('.ly_upload_fail');
+            if (existing) existing.remove();
+
+            // 테스트 실패 레이어 생성
+            const div = document.createElement('div');
+            div.className = 'wbds_layer_common ly_upload_fail';
+            div.style.cssText = 'position:fixed;top:50px;left:50px;z-index:9999;background:white;border:1px solid #ccc;padding:10px;max-height:80vh;overflow:auto;';
+            div.innerHTML = `
+                <div class="layer_head"><strong class="title">테스트 실패 목록</strong></div>
+                <div class="layer_body"><div class="layer_content">
+                    <ul class="upload_list">
+                        <li><div class="info_area"><strong class="title" title="M4_00659.JPG">M4_00659.JPG</strong></div></li>
+                        <li><div class="info_area"><strong class="title" title="N4_00294.JPG">N4_00294.JPG</strong></div></li>
+                        <li><div class="info_area"><strong class="title" title="N4_00843.JPG">N4_00843.JPG</strong></div></li>
+                        <li><div class="info_area"><strong class="title" title="M4_00864.JPG">M4_00864.JPG</strong></div></li>
+                        <li><div class="info_area"><strong class="title" title="M4_00870.JPG">M4_00870.JPG</strong></div></li>
+                        <li><div class="info_area"><strong class="title" title="M4_00188.ARW">M4_00188.ARW</strong></div></li>
+                        <li><div class="info_area"><strong class="title" title="M4_00365.ARW">M4_00365.ARW</strong></div></li>
+                        <li><div class="info_area"><strong class="title" title="M4_00405.ARW">M4_00405.ARW</strong></div></li>
+                    </ul>
+                </div></div>
+            `;
+            document.body.appendChild(div);
+        })()
+    "#;
+
+    webview
+        .eval(test_html)
+        .map_err(|e| format!("테스트 HTML 삽입 실패: {}", e))?;
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -307,7 +433,8 @@ pub fn run() {
             show_naver_works_webview,
             hide_naver_works_webview,
             get_naver_works_visibility,
-            update_naver_works_bounds
+            update_naver_works_bounds,
+            inject_test_failure_html
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

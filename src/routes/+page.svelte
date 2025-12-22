@@ -209,6 +209,15 @@
     failedFiles = [];
   }
 
+  async function injectTestHtml() {
+    try {
+      await invoke('inject_test_failure_html');
+      status = '테스트 실패 목록이 웹뷰에 삽입되었습니다.';
+    } catch (error) {
+      status = '테스트 삽입 오류: ' + error;
+    }
+  }
+
   async function toggleNaverWorks() {
     try {
       if (naverWorksVisible) {
@@ -336,9 +345,14 @@
       <div class="flex-1 flex flex-col bg-white rounded-lg border border-gray-300 overflow-hidden">
         <div class="flex items-center justify-between px-4 py-2 bg-gray-100 border-b border-gray-300">
           <h3 class="text-sm font-medium text-gray-700">네이버 드라이브</h3>
-          <button onclick={extractFailedFiles} disabled={isProcessing} class="px-3 py-1.5 text-sm font-medium text-white bg-orange-500 rounded-md hover:bg-orange-600 disabled:bg-gray-400 disabled:cursor-not-allowed">
-            실패 목록 가져오기
-          </button>
+          <div class="flex gap-2">
+            <button onclick={injectTestHtml} disabled={isProcessing || !naverWorksVisible} class="px-3 py-1.5 text-sm font-medium text-gray-600 bg-gray-200 rounded-md hover:bg-gray-300 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed" title="개발용: 테스트 실패 목록 삽입">
+              테스트
+            </button>
+            <button onclick={extractFailedFiles} disabled={isProcessing} class="px-3 py-1.5 text-sm font-medium text-white bg-orange-500 rounded-md hover:bg-orange-600 disabled:bg-gray-400 disabled:cursor-not-allowed">
+              실패 목록 가져오기
+            </button>
+          </div>
         </div>
         <div bind:this={browserAreaRef} class="flex-1 bg-gray-50 flex items-center justify-center relative">
           <div class="text-center">
