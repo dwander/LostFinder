@@ -1,0 +1,22 @@
+[package]
+name = "lostfinder"
+version = "0.1.0"
+description = "네이버 드라이브 업로드 실패 파일 복구 도구"
+authors = ["you"]
+edition = "2021"
+
+[lib]
+name = "lostfinder_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2.4"
