@@ -222,8 +222,17 @@ fn find_files(source_path: String, file_names: Vec<String>) -> Vec<FailedFile> {
     results
 }
 
+#[derive(Debug, Serialize, Clone)]
+struct BackupProgress {
+    current: usize,
+    total: usize,
+    percent: f64,
+    file_name: String,
+}
+
 #[tauri::command]
-fn backup_files(
+async fn backup_files(
+    app: tauri::AppHandle,
     _source_path: String,
     backup_path: String,
     files: Vec<FailedFile>,
@@ -237,10 +246,22 @@ fn backup_files(
     let mut copied = 0;
     let mut failed = 0;
 
-    for file in files.iter().filter(|f| f.found) {
+    let files_to_backup: Vec<_> = files.iter().filter(|f| f.found).collect();
+    let total = files_to_backup.len();
+
+    for (index, file) in files_to_backup.iter().enumerate() {
         if let (Some(src), Some(rel)) = (&file.source_path, &file.relative_path) {
             let src_path = Path::new(src);
             let dest_path = backup_dir.join(rel);
+
+            // 진행률 이벤트 전송
+            let progress = BackupProgress {
+                current: index + 1,
+                total,
+                percent: ((index + 1) as f64 / total as f64) * 100.0,
+                file_name: file.name.clone(),
+            };
+            let _ = app.emit("backup-progress", progress);
 
             if let Some(parent) = dest_path.parent() {
                 if !parent.exists() {

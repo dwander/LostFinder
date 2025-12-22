@@ -40,8 +40,10 @@
   let isProcessing = $state(false);
   let showSettings = $state(false);
   let naverWorksVisible = $state(false);
+  let progress = $state<number | null>(null);
   let store: Store | null = null;
   let unlistenVisibility: (() => void) | null = null;
+  let unlistenProgress: (() => void) | null = null;
 
   // 웹뷰 영역 참조 및 리사이즈 관련
   let browserAreaRef: HTMLDivElement | null = null;
@@ -114,11 +116,20 @@
         toggleNaverWorks();
       });
     }
+
+    // 백업 진행률 이벤트 리스너
+    unlistenProgress = await listen<{ current: number; total: number; percent: number; file_name: string }>('backup-progress', (event) => {
+      progress = event.payload.percent;
+      status = `백업 중... (${event.payload.current}/${event.payload.total}) ${event.payload.file_name}`;
+    });
   });
 
   onDestroy(() => {
     if (unlistenVisibility) {
       unlistenVisibility();
+    }
+    if (unlistenProgress) {
+      unlistenProgress();
     }
     if (resizeObserver) {
       resizeObserver.disconnect();
@@ -267,12 +278,19 @@
       return;
     }
     isProcessing = true;
-    status = '백업 중...';
+    progress = 0;
+    status = '백업 시작...';
     try {
       const result = await invoke('backup_files', { sourcePath, backupPath, files: filesToBackup }) as { copied: number };
+      progress = 100;
       status = '백업 완료: ' + result.copied + '개 파일';
+      // 완료 후 잠시 100% 표시 후 리셋
+      setTimeout(() => {
+        progress = null;
+      }, 1500);
     } catch (error) {
       status = '백업 오류: ' + error;
+      progress = null;
     } finally {
       isProcessing = false;
     }
@@ -404,5 +422,5 @@
     </section>
   </main>
 
-  <StatusBar {status} {isProcessing} />
+  <StatusBar {status} {isProcessing} {progress} />
 </div>
