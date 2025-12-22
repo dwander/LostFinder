@@ -1,7 +1,8 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
+  import { listen } from '@tauri-apps/api/event';
   import { load, Store } from '@tauri-apps/plugin-store';
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import FolderPicker from '$lib/components/FolderPicker.svelte';
   import FileList from '$lib/components/FileList.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
@@ -20,6 +21,13 @@
     naverDriveUrl: string;
   }
 
+  interface WebViewBounds {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }
+
   const DEFAULT_NAVER_DRIVE_URL = 'https://ndrive.naver.com';
 
   // Svelte 5 state
@@ -31,18 +39,88 @@
   let status = $state('준비됨');
   let isProcessing = $state(false);
   let showSettings = $state(false);
+  let naverWorksVisible = $state(false);
   let store: Store | null = null;
+  let unlistenVisibility: (() => void) | null = null;
+
+  // 웹뷰 영역 참조 및 리사이즈 관련
+  let browserAreaRef: HTMLDivElement | null = null;
+  let resizeObserver: ResizeObserver | null = null;
 
   // Derived
   let foundFiles = $derived(failedFiles.filter(f => f.found));
 
+  // 웹뷰 영역 좌표 계산 및 전달
+  function updateWebViewBounds() {
+    if (!browserAreaRef || !naverWorksVisible) return;
+
+    const rect = browserAreaRef.getBoundingClientRect();
+    const bounds: WebViewBounds = {
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height)
+    };
+
+    invoke('update_naver_works_bounds', { bounds }).catch(console.error);
+  }
+
+  // ResizeObserver 설정
+  function setupResizeObserver() {
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+    }
+
+    resizeObserver = new ResizeObserver(() => {
+      updateWebViewBounds();
+    });
+
+    if (browserAreaRef) {
+      resizeObserver.observe(browserAreaRef);
+    }
+
+    // 윈도우 리사이즈도 감지
+    window.addEventListener('resize', updateWebViewBounds);
+  }
+
   onMount(async () => {
     await loadSettings();
+
+    // 네이버 웍스 웹뷰 visibility 이벤트 리스너
+    unlistenVisibility = await listen<boolean>('naver-works-visibility', (event) => {
+      naverWorksVisible = event.payload;
+      if (event.payload) {
+        // 웹뷰가 보이면 좌표 업데이트 시작
+        requestAnimationFrame(() => {
+          updateWebViewBounds();
+          setupResizeObserver();
+        });
+      }
+    });
+
+    // 현재 상태 확인
+    naverWorksVisible = await invoke<boolean>('get_naver_works_visibility');
+    if (naverWorksVisible) {
+      requestAnimationFrame(() => {
+        updateWebViewBounds();
+        setupResizeObserver();
+      });
+    }
+  });
+
+  onDestroy(() => {
+    if (unlistenVisibility) {
+      unlistenVisibility();
+    }
+    if (resizeObserver) {
+      resizeObserver.disconnect();
+    }
+    window.removeEventListener('resize', updateWebViewBounds);
   });
 
   async function loadSettings() {
     try {
-      store = await load('settings.json', { autoSave: true });
+      store = await load('settings.json');
       const settings = await store.get<AppSettings>('appSettings');
       if (settings) {
         naverDriveUrl = settings.naverDriveUrl || DEFAULT_NAVER_DRIVE_URL;
@@ -121,6 +199,20 @@
 
   function clearFiles() {
     failedFiles = [];
+  }
+
+  async function toggleNaverWorks() {
+    try {
+      if (naverWorksVisible) {
+        await invoke('hide_naver_works_webview');
+        status = '네이버 웍스 웹뷰가 닫혔습니다.';
+      } else {
+        await invoke('show_naver_works_webview', { url: naverDriveUrl });
+        status = '네이버 웍스 웹뷰가 열렸습니다. 드래그앤드롭으로 파일을 업로드하세요.';
+      }
+    } catch (error) {
+      status = '네이버 웍스 오류: ' + error;
+    }
   }
 
   async function extractFailedFiles() {
@@ -240,22 +332,39 @@
             실패 목록 가져오기
           </button>
         </div>
-        <div class="flex-1 relative">
-          {#if naverDriveUrl}
-            <iframe
-              src={naverDriveUrl}
-              title="네이버 드라이브"
-              class="w-full h-full border-0"
-              sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
-            ></iframe>
-          {:else}
-            <div class="flex-1 bg-gray-200 flex items-center justify-center h-full">
-              <div class="text-center text-gray-500">
-                <p class="text-lg mb-2">네이버 드라이브 URL을 설정하세요</p>
-                <p class="text-sm">설정 버튼을 클릭하여 URL을 입력해주세요</p>
+        <div bind:this={browserAreaRef} class="flex-1 bg-gray-50 flex items-center justify-center relative">
+          <div class="text-center">
+            {#if naverWorksVisible}
+              <div class="mb-6">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-16 h-16 mx-auto text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
               </div>
-            </div>
-          {/if}
+              <p class="text-gray-600 mb-4">네이버 웍스 드라이브가 왼쪽에 표시되고 있습니다.<br/>파일을 드래그앤드롭하여 업로드하세요.</p>
+              <button
+                onclick={toggleNaverWorks}
+                disabled={isProcessing}
+                class="px-6 py-3 text-base font-medium text-white bg-red-500 rounded-lg hover:bg-red-600 disabled:bg-gray-400 disabled:cursor-not-allowed shadow-md transition-colors"
+              >
+                네이버 웍스 닫기
+              </button>
+            {:else}
+              <div class="mb-6">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-16 h-16 mx-auto text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 21a9.004 9.004 0 008.716-6.747M12 21a9.004 9.004 0 01-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 017.843 4.582M12 3a8.997 8.997 0 00-7.843 4.582m15.686 0A11.953 11.953 0 0112 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0121 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0112 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 013 12c0-1.605.42-3.113 1.157-4.418" />
+                </svg>
+              </div>
+              <p class="text-gray-600 mb-4">네이버 웍스 드라이브를 열어<br/>파일을 업로드하고 실패 목록을 확인하세요</p>
+              <button
+                onclick={toggleNaverWorks}
+                disabled={isProcessing}
+                class="px-6 py-3 text-base font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed shadow-md transition-colors"
+              >
+                네이버 웍스 열기
+              </button>
+              <p class="text-xs text-gray-400 mt-4">창 왼쪽에 웹뷰로 표시됩니다</p>
+            {/if}
+          </div>
         </div>
       </div>
       <div class="w-72 flex flex-col">
