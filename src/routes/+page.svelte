@@ -106,6 +106,14 @@
         setupResizeObserver();
       });
     }
+
+    // URL이 설정되어 있으면 앱 시작 시 자동으로 네이버 웍스 열기
+    if (naverDriveUrl && !naverWorksVisible) {
+      // DOM이 완전히 렌더링된 후 열기
+      requestAnimationFrame(() => {
+        toggleNaverWorks();
+      });
+    }
   });
 
   onDestroy(() => {

@@ -270,15 +270,20 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_store::Builder::default().build())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Mutex::new(NaverWorksState::default()))
         .setup(|app| {
-            // 메인 윈도우 생성
+            use tauri_plugin_window_state::{StateFlags, WindowExt};
+
+            // 메인 윈도우 생성 (window-state 플러그인이 저장된 위치/크기 복원)
             let window = WindowBuilder::new(app, "main")
                 .title("LostFinder")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(900.0, 600.0)
-                .center()
                 .build()?;
+
+            // 저장된 윈도우 상태 복원
+            let _ = window.restore_state(StateFlags::all());
 
             // UI 웹뷰 생성 (처음에는 전체 크기)
             let window_size = window.inner_size()?;
