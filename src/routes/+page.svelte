@@ -218,6 +218,7 @@
 
   function clearFiles() {
     failedFiles = [];
+    status = '준비됨';
   }
 
   async function injectTestHtml() {
@@ -310,21 +311,33 @@
 </script>
 
 <div class="flex flex-col h-screen bg-gray-100">
-  <header class="px-4 py-3 bg-white border-b border-gray-300 shadow-sm flex items-center justify-between">
-    <div>
+  <header class="px-4 py-1.5 bg-white border-b border-gray-300 shadow-sm flex items-center justify-between">
+    <div class="flex items-center gap-2">
       <h1 class="text-lg font-bold text-gray-800">LostFinder</h1>
-      <p class="text-xs text-gray-500">네이버 드라이브 업로드 실패 파일 복구 도구</p>
+      <span class="text-xs text-gray-500">네이버 드라이브 업로드 실패 파일 복구 도구</span>
     </div>
-    <button
-      onclick={toggleSettings}
-      class="p-2 rounded-md hover:bg-gray-100 transition-colors"
-      title="설정"
-    >
-      <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-      </svg>
-    </button>
+    <div class="flex items-center gap-1">
+      <button
+        onclick={injectTestHtml}
+        disabled={isProcessing || !naverWorksVisible}
+        class="p-2 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+        title="개발용: 테스트 실패 목록 삽입"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+        </svg>
+      </button>
+      <button
+        onclick={toggleSettings}
+        class="p-2 rounded-md hover:bg-gray-100 transition-colors"
+        title="설정"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+      </button>
+    </div>
   </header>
 
   <main class="flex-1 flex flex-col p-4 gap-4 overflow-hidden">
@@ -361,17 +374,6 @@
 
     <section class="flex-1 flex gap-4 overflow-hidden">
       <div class="flex-1 flex flex-col bg-white rounded-lg border border-gray-300 overflow-hidden">
-        <div class="flex items-center justify-between px-4 py-2 bg-gray-100 border-b border-gray-300">
-          <h3 class="text-sm font-medium text-gray-700">네이버 드라이브</h3>
-          <div class="flex gap-2">
-            <button onclick={injectTestHtml} disabled={isProcessing || !naverWorksVisible} class="px-3 py-1.5 text-sm font-medium text-gray-600 bg-gray-200 rounded-md hover:bg-gray-300 disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed" title="개발용: 테스트 실패 목록 삽입">
-              테스트
-            </button>
-            <button onclick={extractFailedFiles} disabled={isProcessing} class="px-3 py-1.5 text-sm font-medium text-white bg-orange-500 rounded-md hover:bg-orange-600 disabled:bg-gray-400 disabled:cursor-not-allowed">
-              실패 목록 가져오기
-            </button>
-          </div>
-        </div>
         <div bind:this={browserAreaRef} class="flex-1 bg-gray-50 flex items-center justify-center relative">
           <div class="text-center">
             {#if naverWorksVisible}
@@ -408,7 +410,7 @@
         </div>
       </div>
       <div class="w-72 flex flex-col">
-        <FileList files={failedFiles} onClear={clearFiles} />
+        <FileList files={failedFiles} {isProcessing} onClear={clearFiles} onExtract={extractFailedFiles} />
       </div>
     </section>
 

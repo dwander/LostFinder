@@ -1,11 +1,19 @@
 <script lang="ts">
-  import type { FailedFile } from '$lib/stores/appState';
-  
-  export let files: FailedFile[] = [];
-  export let onClear: () => void = () => {};
+  interface FailedFile {
+    name: string;
+    found: boolean;
+    sourcePath?: string;
+    relativePath?: string;
+  }
 
-  $: foundCount = files.filter(f => f.found).length;
-  $: notFoundCount = files.filter(f => !f.found).length;
+  interface Props {
+    files?: FailedFile[];
+    isProcessing?: boolean;
+    onClear?: () => void;
+    onExtract?: () => void;
+  }
+
+  let { files = [], isProcessing = false, onClear = () => {}, onExtract = () => {} }: Props = $props();
 </script>
 
 <div class="flex flex-col h-full border border-gray-300 rounded-lg overflow-hidden bg-white">
@@ -19,14 +27,14 @@
     </h3>
     {#if files.length > 0}
       <button
-        on:click={onClear}
-        class="text-xs text-red-600 hover:text-red-800 transition-colors"
+        onclick={onClear}
+        class="text-xs text-red-600 hover:text-red-800 border border-red-300 px-2 py-0.5 rounded hover:bg-red-50 transition-colors"
       >
         목록 지우기
       </button>
     {/if}
   </div>
-  
+
   <!-- File List -->
   <div class="flex-1 overflow-y-auto">
     {#if files.length === 0}
@@ -41,8 +49,8 @@
               {file.name}
             </span>
             <span class={`text-xs px-2 py-1 rounded ${
-              file.found 
-                ? 'bg-green-100 text-green-700' 
+              file.found
+                ? 'bg-green-100 text-green-700'
                 : 'bg-red-100 text-red-700'
             }`}>
               {file.found ? '찾음' : '없음'}
@@ -52,15 +60,15 @@
       </ul>
     {/if}
   </div>
-  
-  <!-- Footer Stats -->
-  {#if files.length > 0}
-    <div class="px-4 py-2 bg-gray-50 border-t border-gray-300 text-xs text-gray-600">
-      <span class="text-green-600">{foundCount}개 찾음</span>
-      {#if notFoundCount > 0}
-        <span class="mx-2">|</span>
-        <span class="text-red-600">{notFoundCount}개 없음</span>
-      {/if}
-    </div>
-  {/if}
+
+  <!-- Footer with Extract Button -->
+  <div class="px-3 py-2 bg-gray-50 border-t border-gray-300">
+    <button
+      onclick={onExtract}
+      disabled={isProcessing}
+      class="w-full px-3 py-1.5 text-sm font-medium text-white bg-orange-500 rounded-md hover:bg-orange-600 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+    >
+      실패 목록 가져오기
+    </button>
+  </div>
 </div>
