@@ -415,6 +415,11 @@ fn find_valid_parent_path(path: String) -> Option<String> {
 }
 
 #[tauri::command]
+fn is_directory(path: String) -> bool {
+    Path::new(&path).is_dir()
+}
+
+#[tauri::command]
 async fn show_naver_works_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
     let state = app.state::<Mutex<NaverWorksState>>();
     let mut state_guard = state.lock().unwrap();
@@ -676,6 +681,7 @@ pub fn run() {
             open_folder,
             find_valid_parent_path,
             find_folder_by_name,
+            is_directory,
             load_settings,
             save_settings,
             show_naver_works_webview,

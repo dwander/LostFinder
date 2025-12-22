@@ -47,12 +47,19 @@
   let progress = $state<number | null>(null);
   let unlistenVisibility: (() => void) | null = null;
   let unlistenProgress: (() => void) | null = null;
+  let unlistenDragDrop: (() => void) | null = null;
+  let unlistenDragOver: (() => void) | null = null;
+  let unlistenDragLeave: (() => void) | null = null;
   let failureDetectionInterval: ReturnType<typeof setInterval> | null = null;
+  let settingsSectionRef: HTMLElement | null = null;
 
 
   // 웹뷰 영역 참조 및 리사이즈 관련
   let browserAreaRef: HTMLDivElement | null = null;
   let resizeObserver: ResizeObserver | null = null;
+
+  // 드래그앤드롭 상태
+  let isDragOver = $state(false);
 
   // Derived
   let foundFiles = $derived(failedFiles.filter(f => f.found));
@@ -159,6 +166,40 @@
       progress = event.payload.percent;
       status = `백업 중... (${event.payload.current}/${event.payload.total}) ${event.payload.file_name}`;
     });
+
+    // Tauri 드래그앤드롭 이벤트 리스너
+    unlistenDragOver = await listen<{ paths: string[]; position: { x: number; y: number } }>('tauri://drag-over', (event) => {
+      const { x, y } = event.payload.position;
+      const element = document.elementFromPoint(x, y);
+      if (element && settingsSectionRef?.contains(element)) {
+        isDragOver = true;
+      }
+    });
+
+    unlistenDragLeave = await listen('tauri://drag-leave', () => {
+      isDragOver = false;
+    });
+
+    unlistenDragDrop = await listen<{ paths: string[]; position: { x: number; y: number } }>('tauri://drag-drop', async (event) => {
+      const { x, y } = event.payload.position;
+      const element = document.elementFromPoint(x, y);
+      isDragOver = false;
+
+      if (element && settingsSectionRef?.contains(element)) {
+        const paths = event.payload.paths;
+        if (paths.length > 0) {
+          const path = paths[0];
+          // 폴더인지 확인
+          const isDir = await invoke<boolean>('is_directory', { path });
+          if (isDir) {
+            handleSourcePathChange(path);
+            status = `원본 폴더가 설정되었습니다: ${path}`;
+          } else {
+            status = '폴더를 드래그앤드롭 해주세요.';
+          }
+        }
+      }
+    });
   });
 
   onDestroy(() => {
@@ -167,6 +208,15 @@
     }
     if (unlistenProgress) {
       unlistenProgress();
+    }
+    if (unlistenDragDrop) {
+      unlistenDragDrop();
+    }
+    if (unlistenDragOver) {
+      unlistenDragOver();
+    }
+    if (unlistenDragLeave) {
+      unlistenDragLeave();
     }
     if (resizeObserver) {
       resizeObserver.disconnect();
@@ -373,6 +423,7 @@
       status = '폴더 열기 오류: ' + error;
     }
   }
+
 </script>
 
 <div class="flex flex-col h-screen bg-gray-100">
@@ -396,13 +447,21 @@
   </header>
 
   <main class="flex-1 flex flex-col p-4 gap-4 overflow-hidden">
-    <section class="bg-white rounded-lg border border-gray-300 p-3 space-y-2">
+    <section
+      bind:this={settingsSectionRef}
+      class="bg-white rounded-lg border-2 p-3 space-y-2 transition-colors {isDragOver ? 'border-blue-500 bg-blue-50' : 'border-gray-300'}"
+    >
       <FolderPicker label="원본 폴더" path={sourcePath} onSelect={handleSourcePathChange} disabled={isProcessing} />
       <FolderPicker label="백업 폴더" path={backupPath} onSelect={handleBackupPathChange} disabled={isProcessing || autoBackupPath} />
       <label class="flex items-center gap-2 ml-22 text-sm text-gray-600">
         <input type="checkbox" checked={autoBackupPath} onchange={handleAutoBackupChange} disabled={isProcessing} class="rounded border-gray-300 text-blue-600" />
         원본 폴더 옆에 자동 생성
       </label>
+      {#if isDragOver}
+        <div class="text-center text-blue-600 text-sm font-medium py-1">
+          폴더를 놓으면 원본 폴더로 설정됩니다
+        </div>
+      {/if}
     </section>
 
     <section class="flex-1 flex gap-4 overflow-hidden">
