@@ -547,10 +547,25 @@
   <StatusBar {status} {isProcessing} {progress} />
 
   {#if showGuidePopup}
-    <div class="fixed inset-0 flex items-center justify-center z-50" style="background-color: rgba(255, 255, 255, 0.8);" onclick={() => showGuidePopup = false}>
-      <div class="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 p-6" onclick={(e) => e.stopPropagation()}>
+    <div
+      class="fixed inset-0 flex items-center justify-center z-50"
+      style="background-color: rgba(255, 255, 255, 0.8);"
+      onclick={() => showGuidePopup = false}
+      onkeydown={(e) => e.key === 'Escape' && (showGuidePopup = false)}
+      role="button"
+      tabindex="-1"
+    >
+      <div
+        class="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 p-6"
+        onclick={(e) => e.stopPropagation()}
+        onkeydown={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="guide-title"
+        tabindex="-1"
+      >
         <div class="flex items-center justify-between mb-4">
-          <h2 class="text-xl font-bold text-gray-800">사용 방법</h2>
+          <h2 id="guide-title" class="text-xl font-bold text-gray-800">사용 방법</h2>
           <button
             onclick={() => showGuidePopup = false}
             class="p-1 rounded-md hover:bg-gray-100 transition-colors"

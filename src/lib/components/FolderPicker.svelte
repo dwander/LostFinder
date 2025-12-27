@@ -25,13 +25,14 @@
 </script>
 
 <div class="flex items-center gap-2">
-  <label class="text-sm font-medium text-gray-700 w-20 shrink-0">{label}:</label>
+  <label for="folder-{label}" class="text-sm font-medium text-gray-700 w-20 shrink-0">{label}:</label>
   <input
+    id="folder-{label}"
     type="text"
     bind:value={path}
     {disabled}
     readonly
-    class="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-md bg-gray-50 
+    class="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-md bg-gray-50
            focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent
            disabled:bg-gray-100 disabled:text-gray-500"
     placeholder="폴더를 선택하세요"
