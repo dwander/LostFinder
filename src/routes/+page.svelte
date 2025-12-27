@@ -52,6 +52,7 @@
   let unlistenDragLeave: (() => void) | null = null;
   let failureDetectionInterval: ReturnType<typeof setInterval> | null = null;
   let settingsSectionRef: HTMLElement | null = null;
+  let showGuidePopup = $state(false);
 
 
   // 웹뷰 영역 참조 및 리사이즈 관련
@@ -432,18 +433,29 @@
       <h1 class="text-lg font-bold text-gray-800">LostFinder</h1>
       <span class="text-xs text-gray-500">네이버 드라이브 업로드 실패 파일 복구 도구</span>
     </div>
-    {#if showTestButton}
+    <div class="flex items-center gap-1">
       <button
-        onclick={toggleTestHtml}
-        disabled={isProcessing || !naverWorksVisible}
-        class="p-2 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-        title="개발용: 테스트 실패 목록 토글"
+        onclick={() => showGuidePopup = true}
+        class="p-2 rounded-md hover:bg-gray-100 transition-colors"
+        title="사용 방법"
       >
         <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
       </button>
-    {/if}
+      {#if showTestButton}
+        <button
+          onclick={toggleTestHtml}
+          disabled={isProcessing || !naverWorksVisible}
+          class="p-2 rounded-md hover:bg-gray-100 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+          title="개발용: 테스트 실패 목록 토글"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" />
+          </svg>
+        </button>
+      {/if}
+    </div>
   </header>
 
   <main class="flex-1 flex flex-col p-4 gap-4 overflow-hidden">
@@ -498,13 +510,21 @@
                   placeholder="접속 URL을 입력하세요"
                 />
               </div>
-              <button
-                onclick={toggleNaverWorks}
-                disabled={isProcessing || !naverDriveUrl}
-                class="px-6 py-3 text-base font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed shadow-md transition-colors"
-              >
-                네이버 웍스 열기
-              </button>
+              <div class="flex flex-col items-center gap-2">
+                <button
+                  onclick={toggleNaverWorks}
+                  disabled={isProcessing || !naverDriveUrl}
+                  class="px-6 py-3 text-base font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed shadow-md transition-colors"
+                >
+                  네이버 웍스 열기
+                </button>
+                <button
+                  onclick={() => showGuidePopup = true}
+                  class="text-sm text-gray-500 hover:text-gray-700 underline transition-colors"
+                >
+                  사용법 확인
+                </button>
+              </div>
             {/if}
           </div>
         </div>
@@ -525,4 +545,61 @@
   </main>
 
   <StatusBar {status} {isProcessing} {progress} />
+
+  {#if showGuidePopup}
+    <div class="fixed inset-0 flex items-center justify-center z-50" style="background-color: rgba(255, 255, 255, 0.8);" onclick={() => showGuidePopup = false}>
+      <div class="bg-white rounded-lg shadow-xl max-w-lg w-full mx-4 p-6" onclick={(e) => e.stopPropagation()}>
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-xl font-bold text-gray-800">사용 방법</h2>
+          <button
+            onclick={() => showGuidePopup = false}
+            class="p-1 rounded-md hover:bg-gray-100 transition-colors"
+            title="닫기"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6 text-gray-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <ol class="space-y-3 text-sm text-gray-700">
+          <li class="flex gap-3">
+            <span class="font-semibold text-blue-600 flex-shrink-0">1.</span>
+            <span>URL 입력창에 네이버 웍스 개인 접속 URL을 입력하세요</span>
+          </li>
+          <li class="flex gap-3">
+            <span class="font-semibold text-blue-600 flex-shrink-0">2.</span>
+            <span>네이버 웍스 열기 버튼을 클릭하여 네이버웍스를 실행하세요</span>
+          </li>
+          <li class="flex gap-3">
+            <span class="font-semibold text-blue-600 flex-shrink-0">3.</span>
+            <span>업로드할 폴더를 네이버웍스로 드래그하여 업로드하세요</span>
+          </li>
+          <li class="flex gap-3">
+            <span class="font-semibold text-blue-600 flex-shrink-0">4.</span>
+            <span>동일한 폴더를 이 앱 상단의 원본 폴더 영역으로 드래그하여 폴더를 지정하세요</span>
+          </li>
+          <li class="flex gap-3">
+            <span class="font-semibold text-blue-600 flex-shrink-0">5.</span>
+            <span>업로드 실패 시 실패 항목을 클릭하여 실패 목록을 여세요</span>
+          </li>
+          <li class="flex gap-3">
+            <span class="font-semibold text-blue-600 flex-shrink-0">6.</span>
+            <span>앱이 자동으로 실패 파일을 분석하여 목록을 생성합니다</span>
+          </li>
+          <li class="flex gap-3">
+            <span class="font-semibold text-blue-600 flex-shrink-0">7.</span>
+            <span>백업 실행 버튼을 클릭하여 실패한 파일을 백업하세요</span>
+          </li>
+        </ol>
+        <div class="mt-6 flex justify-end">
+          <button
+            onclick={() => showGuidePopup = false}
+            class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 transition-colors"
+          >
+            확인
+          </button>
+        </div>
+      </div>
+    </div>
+  {/if}
 </div>
