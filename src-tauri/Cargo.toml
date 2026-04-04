@@ -1,6 +1,6 @@
 [package]
 name = "lostfinder"
-version = "0.1.0"
+version = "0.1.1"
 description = "네이버 드라이브 업로드 실패 파일 복구 도구"
 authors = ["you"]
 edition = "2021"

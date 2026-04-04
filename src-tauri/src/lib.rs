@@ -8,6 +8,9 @@ use tauri::{
 };
 use walkdir::WalkDir;
 
+#[cfg(target_os = "windows")]
+mod drop_target;
+
 // 네이버 웍스 WebView 상태 관리
 struct NaverWorksState {
     is_visible: bool,
@@ -448,10 +451,9 @@ async fn show_naver_works_webview(app: tauri::AppHandle, url: String) -> Result<
     // 새 웹뷰 생성 (초기 크기 0으로 생성, 프론트엔드에서 좌표 전달 시 크기 조정)
     let parsed_url: url::Url = url.parse().map_err(|e: url::ParseError| e.to_string())?;
 
-    // Tauri의 기본 드래그앤드롭 핸들러를 비활성화하여 웹페이지의 자체 드롭존이 작동하도록 함
+    // Tauri가 드롭 이벤트를 캡처하여 경로를 알아낸 뒤 CDP로 WebView에 전달
     let webview_builder =
-        WebviewBuilder::new("naver-works", WebviewUrl::External(parsed_url))
-            .disable_drag_drop_handler();
+        WebviewBuilder::new("naver-works", WebviewUrl::External(parsed_url));
 
     let naver_webview = window
         .add_child(
@@ -626,6 +628,29 @@ async fn get_naver_works_visibility(app: tauri::AppHandle) -> bool {
     state_guard.is_visible
 }
 
+/// 네이버 웍스 WebView에 CDP로 드롭 이벤트를 시뮬레이션
+#[tauri::command]
+async fn simulate_webview_drop(
+    app: tauri::AppHandle,
+    paths: Vec<String>,
+    x: f64,
+    y: f64,
+) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let webview = app
+            .get_webview("naver-works")
+            .ok_or("네이버 웍스 웹뷰가 열려있지 않습니다.")?;
+        drop_target::simulate_drop(&webview, paths, x, y).await
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (paths, x, y);
+        Ok(())
+    }
+}
+
 #[tauri::command]
 async fn update_naver_works_bounds(app: tauri::AppHandle, bounds: WebViewBounds) -> Result<(), String> {
     if let Some(webview) = app.get_webview("naver-works") {
@@ -688,6 +713,7 @@ pub fn run() {
             hide_naver_works_webview,
             get_naver_works_visibility,
             update_naver_works_bounds,
+            simulate_webview_drop,
             toggle_test_failure_html,
             setup_failure_detection,
             check_failure_detected

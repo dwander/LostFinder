@@ -98,6 +98,15 @@
     window.addEventListener('resize', updateWebViewBounds);
   }
 
+  // 네이버 웍스 WebView에 CDP로 드롭 시뮬레이션
+  async function simulateWebviewDrop(paths: string[], x: number, y: number) {
+    try {
+      await invoke('simulate_webview_drop', { paths, x, y });
+    } catch (error) {
+      console.error('WebView 드롭 시뮬레이션 실패:', error);
+    }
+  }
+
   // 실패 레이어 감지 시작
   async function startFailureDetection() {
     try {
@@ -143,7 +152,7 @@
           updateWebViewBounds();
           setupResizeObserver();
         });
-        // 실패 감지 시작
+        // 실패 감지 및 드롭 인터셉트 설정
         setTimeout(() => startFailureDetection(), 1000);
       } else {
         // 웹뷰가 닫히면 감지 중지
@@ -185,12 +194,12 @@
       const { x, y } = event.payload.position;
       const element = document.elementFromPoint(x, y);
       isDragOver = false;
+      const paths = event.payload.paths;
 
       if (element && settingsSectionRef?.contains(element)) {
-        const paths = event.payload.paths;
+        // 설정 영역에 드롭: 원본 폴더 설정
         if (paths.length > 0) {
           const path = paths[0];
-          // 폴더인지 확인
           const isDir = await invoke<boolean>('is_directory', { path });
           if (isDir) {
             handleSourcePathChange(path);
@@ -199,6 +208,25 @@
             status = '폴더를 드래그앤드롭 해주세요.';
           }
         }
+      } else if (naverWorksVisible && browserAreaRef && paths.length > 0) {
+        // 네이버 웍스 영역에 드롭: 원본 폴더 캡처 + WebView에 드롭 시뮬레이션
+        const firstPath = paths[0];
+        const isDir = await invoke<boolean>('is_directory', { path: firstPath });
+        if (isDir) {
+          handleSourcePathChange(firstPath);
+          status = `원본 폴더 자동 설정 + 업로드 시작: ${firstPath}`;
+        } else {
+          const lastSep = Math.max(firstPath.lastIndexOf('\\'), firstPath.lastIndexOf('/'));
+          if (lastSep > 0) {
+            handleSourcePathChange(firstPath.substring(0, lastSep));
+          }
+        }
+
+        // WebView 로컬 좌표로 변환하여 CDP 드롭 시뮬레이션
+        const rect = browserAreaRef.getBoundingClientRect();
+        const localX = x - rect.left;
+        const localY = y - rect.top;
+        simulateWebviewDrop(paths, localX, localY);
       }
     });
   });
@@ -343,8 +371,8 @@
 
       let effectiveSourcePath = sourcePath;
 
-      // 폴더명이 10글자 이상이고 현재 원본 폴더와 다른 경우 폴더 탐색
-      if (folderName && folderName.length >= 10 && sourcePath) {
+      // 폴더명이 있고 현재 원본 폴더와 다른 경우 폴더 탐색
+      if (folderName && sourcePath) {
         const currentFolderName = sourcePath.split(/[/\\]/).pop() || '';
         if (currentFolderName !== folderName) {
           // 상위 폴더에서 해당 폴더 찾기
