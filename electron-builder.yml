@@ -1,0 +1,40 @@
+# electron-builder 설정 — https://www.electron.build/configuration
+appId: com.lostfinder.desktop
+productName: LostFinder
+copyright: Copyright © 2026 LostFinder
+
+directories:
+  output: release
+  buildResources: resources
+
+# UI(build/)와 메인·프리로드 번들(dist-electron/)만 포함한다. 런타임 npm 의존성은 없다.
+files:
+  - build/**
+  - dist-electron/**
+  - package.json
+
+asar: true
+
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  icon: resources/icon.icns
+  category: public.app-category.utilities
+  # 배포용 서명·공증은 CSC_NAME / APPLE_ID 등 환경 변수로 지정한다. (docs/development.md 참고)
+  hardenedRuntime: true
+
+dmg:
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: resources/icon.ico
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: ${productName}-${version}-win-${arch}-setup.${ext}

@@ -1,23 +1,19 @@
 <script lang="ts">
-  import { open } from '@tauri-apps/plugin-dialog';
-  
-  export let label: string = '폴더';
-  export let path: string = '';
-  export let disabled: boolean = false;
-  export let onSelect: (path: string) => void = () => {};
+  import { api } from '$lib/api';
+
+  interface Props {
+    label?: string;
+    path?: string;
+    disabled?: boolean;
+    onSelect?: (path: string) => void;
+  }
+
+  let { label = '폴더', path = '', disabled = false, onSelect = () => {} }: Props = $props();
 
   async function selectFolder() {
     try {
-      const selected = await open({
-        directory: true,
-        multiple: false,
-        title: `${label} 선택`,
-      });
-      
-      if (selected && typeof selected === 'string') {
-        path = selected;
-        onSelect(selected);
-      }
+      const selected = await api.selectFolder(`${label} 선택`);
+      if (selected) onSelect(selected);
     } catch (error) {
       console.error('폴더 선택 오류:', error);
     }
@@ -29,7 +25,7 @@
   <input
     id="folder-{label}"
     type="text"
-    bind:value={path}
+    value={path}
     {disabled}
     readonly
     class="flex-1 px-3 py-2 text-sm border border-gray-300 rounded-md bg-gray-50
@@ -38,7 +34,7 @@
     placeholder="폴더를 선택하세요"
   />
   <button
-    on:click={selectFolder}
+    onclick={selectFolder}
     {disabled}
     class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md
            hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500

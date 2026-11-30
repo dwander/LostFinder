@@ -1,38 +1,10 @@
 <script lang="ts">
-  import { invoke } from '@tauri-apps/api/core';
-  import { listen } from '@tauri-apps/api/event';
-  import { confirm } from '@tauri-apps/plugin-dialog';
   import { onMount, onDestroy } from 'svelte';
+  import { api, errorMessage } from '$lib/api';
+  import type { FailedFile, Unsubscribe } from '$lib/types';
   import FolderPicker from '$lib/components/FolderPicker.svelte';
   import FileList from '$lib/components/FileList.svelte';
   import StatusBar from '$lib/components/StatusBar.svelte';
-
-  interface FailedFile {
-    name: string;
-    found: boolean;
-    sourcePath?: string;
-    relativePath?: string;
-  }
-
-  interface ExtractResult {
-    files: string[];
-    folderName: string | null;
-  }
-
-  interface AppSettings {
-    sourcePath: string;
-    backupPath: string;
-    autoBackupPath: boolean;
-    naverDriveUrl: string;
-    showTestButton?: boolean;
-  }
-
-  interface WebViewBounds {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  }
 
   // Svelte 5 state
   let sourcePath = $state('');
@@ -45,15 +17,12 @@
   let isProcessing = $state(false);
   let naverWorksVisible = $state(false);
   let progress = $state<number | null>(null);
-  let unlistenVisibility: (() => void) | null = null;
-  let unlistenProgress: (() => void) | null = null;
-  let unlistenDragDrop: (() => void) | null = null;
-  let unlistenDragOver: (() => void) | null = null;
-  let unlistenDragLeave: (() => void) | null = null;
-  let failureDetectionInterval: ReturnType<typeof setInterval> | null = null;
   let settingsSectionRef: HTMLElement | null = null;
   let showGuidePopup = $state(false);
+  const unsubscribers: Unsubscribe[] = [];
 
+  // 다른 작업 중에 '올리기 실패' 창이 감지되면 작업이 끝난 뒤 이어서 추출한다
+  let failureDetectedWhileBusy = false;
 
   // 웹뷰 영역 참조 및 리사이즈 관련
   let browserAreaRef: HTMLDivElement | null = null;
@@ -65,26 +34,21 @@
   // Derived
   let foundFiles = $derived(failedFiles.filter(f => f.found));
 
-  // 네이버 웍스 웹뷰는 네이티브 자식 창이라 HTML 모달보다 항상 위에 그려짐
-  // → 사용법 팝업이 떠 있는 동안 웹뷰를 일시적으로 숨김
+  // 네이버 웍스 뷰는 네이티브 뷰라 HTML 모달보다 항상 위에 그려짐
+  // → 사용법 팝업이 떠 있는 동안 뷰를 일시적으로 숨김
   $effect(() => {
     if (!naverWorksVisible) return;
-    invoke('set_naver_works_hidden', { hidden: showGuidePopup }).catch(console.error);
+    api.works.setHidden(showGuidePopup).catch(console.error);
   });
 
-  // 웹뷰 영역 좌표 계산 및 전달
+  // 웹뷰 영역 좌표 계산 및 전달 (CSS 픽셀, 반올림은 메인 프로세스가 처리)
   function updateWebViewBounds() {
     if (!browserAreaRef || !naverWorksVisible) return;
 
     const rect = browserAreaRef.getBoundingClientRect();
-    const bounds: WebViewBounds = {
-      x: Math.round(rect.left),
-      y: Math.round(rect.top),
-      width: Math.round(rect.width),
-      height: Math.round(rect.height)
-    };
-
-    invoke('update_naver_works_bounds', { bounds }).catch(console.error);
+    api.works
+      .setBounds({ x: rect.left, y: rect.top, width: rect.width, height: rect.height })
+      .catch(console.error);
   }
 
   // ResizeObserver 설정
@@ -102,175 +66,130 @@
     }
 
     // 윈도우 리사이즈도 감지
+    window.removeEventListener('resize', updateWebViewBounds);
     window.addEventListener('resize', updateWebViewBounds);
   }
 
-  // 네이버 웍스 WebView에 CDP로 드롭 시뮬레이션
-  async function simulateWebviewDrop(paths: string[], x: number, y: number) {
-    try {
-      await invoke('simulate_webview_drop', { paths, x, y });
-    } catch (error) {
-      console.error('WebView 드롭 시뮬레이션 실패:', error);
+  function handleWorksVisibility(open: boolean) {
+    naverWorksVisible = open;
+    if (open) {
+      // 웹뷰가 보이면 좌표 업데이트 시작
+      requestAnimationFrame(() => {
+        updateWebViewBounds();
+        setupResizeObserver();
+      });
     }
   }
 
-  // 실패 레이어 감지 시작
-  async function startFailureDetection() {
+  // 네이버 웍스 영역에 드롭됨: 페이지는 같은 드롭으로 업로드를 시작하고, 앱은 원본 폴더를 자동 설정
+  async function handleWorksDrop(paths: string[]) {
+    const firstPath = paths[0];
+    if (!firstPath) return;
     try {
-      await invoke('setup_failure_detection');
-
-      // 폴링으로 실패 감지 확인 (500ms 간격)
-      if (failureDetectionInterval) {
-        clearInterval(failureDetectionInterval);
-      }
-      failureDetectionInterval = setInterval(async () => {
-        if (!naverWorksVisible || isProcessing) return;
-        try {
-          const detected = await invoke<boolean>('check_failure_detected');
-          if (detected) {
-            extractFailedFiles();
-          }
-        } catch {
-          // 무시
+      if (await api.isDirectory(firstPath)) {
+        handleSourcePathChange(firstPath);
+        status = `원본 폴더 자동 설정 + 업로드 시작: ${firstPath}`;
+      } else {
+        const lastSep = Math.max(firstPath.lastIndexOf('\\'), firstPath.lastIndexOf('/'));
+        if (lastSep > 0) {
+          handleSourcePathChange(firstPath.substring(0, lastSep));
         }
-      }, 500);
+      }
     } catch (error) {
-      console.error('실패 감지 설정 오류:', error);
+      console.error('드롭 경로 처리 실패:', error);
     }
   }
 
-  // 실패 레이어 감지 중지
-  function stopFailureDetection() {
-    if (failureDetectionInterval) {
-      clearInterval(failureDetectionInterval);
-      failureDetectionInterval = null;
+  // '올리기 실패' 창이 열림 (네이버 웍스 프리로드의 MutationObserver가 알림)
+  function handleFailureDetected() {
+    if (isProcessing) {
+      failureDetectedWhileBusy = true;
+      return;
+    }
+    extractFailedFiles();
+  }
+
+  function finishProcessing() {
+    isProcessing = false;
+    if (failureDetectedWhileBusy) {
+      failureDetectedWhileBusy = false;
+      extractFailedFiles();
+    }
+  }
+
+  // 앱 화면(설정 영역)에 드롭: 폴더면 원본 폴더로 설정
+  function hasFiles(e: DragEvent): boolean {
+    return e.dataTransfer?.types.includes('Files') ?? false;
+  }
+
+  function isInSettings(target: EventTarget | null): boolean {
+    return target instanceof Node && !!settingsSectionRef?.contains(target);
+  }
+
+  function handleWindowDragOver(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    isDragOver = isInSettings(e.target);
+    if (e.dataTransfer) e.dataTransfer.dropEffect = isDragOver ? 'copy' : 'none';
+  }
+
+  function handleWindowDragLeave(e: DragEvent) {
+    // 창 밖(또는 네이버 웍스 뷰)으로 나가면 relatedTarget이 없다
+    if (!e.relatedTarget) isDragOver = false;
+  }
+
+  async function handleWindowDrop(e: DragEvent) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    isDragOver = false;
+    if (!isInSettings(e.target)) return;
+
+    const file = e.dataTransfer?.files[0];
+    const path = file ? api.getPathForFile(file) : '';
+    if (!path) return;
+    if (await api.isDirectory(path)) {
+      handleSourcePathChange(path);
+      status = `원본 폴더가 설정되었습니다: ${path}`;
+    } else {
+      status = '폴더를 드래그앤드롭 해주세요.';
     }
   }
 
   onMount(async () => {
     await loadSettings();
 
-    // 네이버 웍스 웹뷰 visibility 이벤트 리스너
-    unlistenVisibility = await listen<boolean>('naver-works-visibility', (event) => {
-      naverWorksVisible = event.payload;
-      if (event.payload) {
-        // 웹뷰가 보이면 좌표 업데이트 시작
-        requestAnimationFrame(() => {
-          updateWebViewBounds();
-          setupResizeObserver();
-        });
-        // 실패 감지 및 드롭 인터셉트 설정
-        setTimeout(() => startFailureDetection(), 1000);
-      } else {
-        // 웹뷰가 닫히면 감지 중지
-        stopFailureDetection();
-      }
-    });
+    unsubscribers.push(
+      api.works.onVisibilityChange(handleWorksVisibility),
+      api.works.onDrop(handleWorksDrop),
+      api.works.onFailureDetected(handleFailureDetected),
+      api.onBackupProgress((p) => {
+        progress = p.percent;
+        status = `백업 중... (${p.current}/${p.total}) ${p.fileName}`;
+      }),
+    );
 
-    // 현재 상태 확인
-    naverWorksVisible = await invoke<boolean>('get_naver_works_visibility');
-    if (naverWorksVisible) {
-      requestAnimationFrame(() => {
-        updateWebViewBounds();
-        setupResizeObserver();
-      });
-      // 실패 감지 시작
-      setTimeout(() => startFailureDetection(), 1000);
-    }
-
-    // 백업 진행률 이벤트 리스너
-    unlistenProgress = await listen<{ current: number; total: number; percent: number; file_name: string }>('backup-progress', (event) => {
-      progress = event.payload.percent;
-      status = `백업 중... (${event.payload.current}/${event.payload.total}) ${event.payload.file_name}`;
-    });
-
-    // Tauri 드래그앤드롭 이벤트 리스너
-    unlistenDragOver = await listen<{ paths: string[]; position: { x: number; y: number } }>('tauri://drag-over', (event) => {
-      const { x, y } = event.payload.position;
-      const element = document.elementFromPoint(x, y);
-      if (element && settingsSectionRef?.contains(element)) {
-        isDragOver = true;
-      }
-    });
-
-    unlistenDragLeave = await listen('tauri://drag-leave', () => {
-      isDragOver = false;
-    });
-
-    unlistenDragDrop = await listen<{ paths: string[]; position: { x: number; y: number } }>('tauri://drag-drop', async (event) => {
-      const { x, y } = event.payload.position;
-      const element = document.elementFromPoint(x, y);
-      isDragOver = false;
-      const paths = event.payload.paths;
-
-      if (element && settingsSectionRef?.contains(element)) {
-        // 설정 영역에 드롭: 원본 폴더 설정
-        if (paths.length > 0) {
-          const path = paths[0];
-          const isDir = await invoke<boolean>('is_directory', { path });
-          if (isDir) {
-            handleSourcePathChange(path);
-            status = `원본 폴더가 설정되었습니다: ${path}`;
-          } else {
-            status = '폴더를 드래그앤드롭 해주세요.';
-          }
-        }
-      } else if (naverWorksVisible && browserAreaRef && paths.length > 0) {
-        // 네이버 웍스 영역에 드롭: 원본 폴더 캡처 + WebView에 드롭 시뮬레이션
-        const firstPath = paths[0];
-        const isDir = await invoke<boolean>('is_directory', { path: firstPath });
-        if (isDir) {
-          handleSourcePathChange(firstPath);
-          status = `원본 폴더 자동 설정 + 업로드 시작: ${firstPath}`;
-        } else {
-          const lastSep = Math.max(firstPath.lastIndexOf('\\'), firstPath.lastIndexOf('/'));
-          if (lastSep > 0) {
-            handleSourcePathChange(firstPath.substring(0, lastSep));
-          }
-        }
-
-        // WebView 로컬 좌표로 변환하여 CDP 드롭 시뮬레이션
-        const rect = browserAreaRef.getBoundingClientRect();
-        const localX = x - rect.left;
-        const localY = y - rect.top;
-        simulateWebviewDrop(paths, localX, localY);
-      }
-    });
+    // 현재 상태 확인 (UI만 새로고침된 경우)
+    handleWorksVisibility(await api.works.isOpen());
   });
 
   onDestroy(() => {
-    if (unlistenVisibility) {
-      unlistenVisibility();
-    }
-    if (unlistenProgress) {
-      unlistenProgress();
-    }
-    if (unlistenDragDrop) {
-      unlistenDragDrop();
-    }
-    if (unlistenDragOver) {
-      unlistenDragOver();
-    }
-    if (unlistenDragLeave) {
-      unlistenDragLeave();
-    }
+    unsubscribers.forEach((unsubscribe) => unsubscribe());
     if (resizeObserver) {
       resizeObserver.disconnect();
     }
-    stopFailureDetection();
     window.removeEventListener('resize', updateWebViewBounds);
   });
 
   async function loadSettings() {
     try {
-      const settings = await invoke<AppSettings>('load_settings');
+      const settings = await api.loadSettings();
       naverDriveUrl = settings.naverDriveUrl || '';
       autoBackupPath = settings.autoBackupPath ?? true;
       showTestButton = settings.showTestButton ?? false;
 
       // 원본 폴더 유효성 검사 - 존재하지 않으면 부모 폴더 탐색
       if (settings.sourcePath) {
-        const validPath = await invoke<string | null>('find_valid_parent_path', { path: settings.sourcePath });
+        const validPath = await api.findValidParentPath(settings.sourcePath);
         if (validPath) {
           sourcePath = validPath;
           if (validPath !== settings.sourcePath) {
@@ -281,7 +200,7 @@
 
       // 백업 폴더도 유효성 검사
       if (settings.backupPath && !autoBackupPath) {
-        const validBackupPath = await invoke<string | null>('find_valid_parent_path', { path: settings.backupPath });
+        const validBackupPath = await api.findValidParentPath(settings.backupPath);
         if (validBackupPath) {
           backupPath = validBackupPath;
         }
@@ -295,17 +214,16 @@
 
   async function saveSettings() {
     try {
-      await invoke('save_settings', {
-        settings: {
-          sourcePath,
-          backupPath,
-          autoBackupPath,
-          naverDriveUrl,
-          showTestButton
-        }
+      await api.saveSettings({
+        sourcePath,
+        backupPath,
+        autoBackupPath,
+        naverDriveUrl,
+        showTestButton
       });
     } catch (error) {
       console.error('설정 저장 실패:', error);
+      status = '설정 저장 실패: ' + errorMessage(error);
     }
   }
 
@@ -343,33 +261,32 @@
 
   async function toggleTestHtml() {
     try {
-      await invoke('toggle_test_failure_html');
+      await api.works.toggleTestFailureLayer();
     } catch (error) {
-      status = '테스트 토글 오류: ' + error;
+      status = '테스트 토글 오류: ' + errorMessage(error);
     }
   }
 
   async function toggleNaverWorks() {
     try {
       if (naverWorksVisible) {
-        await invoke('hide_naver_works_webview');
+        await api.works.close();
         status = '네이버 웍스 웹뷰가 닫혔습니다.';
       } else {
-        await invoke('show_naver_works_webview', { url: naverDriveUrl });
+        await api.works.show(naverDriveUrl);
         status = '네이버 웍스 웹뷰가 열렸습니다. 드래그앤드롭으로 파일을 업로드하세요.';
       }
     } catch (error) {
-      status = '네이버 웍스 오류: ' + error;
+      status = '네이버 웍스 오류: ' + errorMessage(error);
     }
   }
 
   async function extractFailedFiles() {
+    if (isProcessing) return;
     isProcessing = true;
     status = '실패 목록 추출 중...';
     try {
-      const extractResult: ExtractResult = await invoke('extract_failed_files');
-      const files = extractResult.files;
-      const folderName = extractResult.folderName;
+      const { files, folderName } = await api.works.extractFailedFiles();
 
       if (files.length === 0) {
         status = '실패한 파일을 찾지 못했습니다.';
@@ -381,19 +298,19 @@
       // 폴더명이 있고 현재 원본 폴더와 다른 경우 폴더 탐색
       if (folderName && sourcePath) {
         const currentFolderName = sourcePath.split(/[/\\]/).pop() || '';
-        if (currentFolderName !== folderName) {
+        if (currentFolderName.normalize('NFC') !== folderName.normalize('NFC')) {
           // 상위 폴더에서 해당 폴더 찾기
-          const foundPath = await invoke<string | null>('find_folder_by_name', {
-            basePath: sourcePath,
-            folderName: folderName
-          });
+          const foundPath = await api.findFolderByName(sourcePath, folderName);
 
           if (foundPath && foundPath !== sourcePath) {
-            // 시스템 확인 다이얼로그로 폴더 변경 여부 확인
-            const shouldChange = await confirm(
-              `원본 폴더를 변경하시겠습니까?\n\n감지된 폴더: ${folderName}\n찾은 경로: ${foundPath}`,
-              { title: '원본 폴더 변경', kind: 'info', okLabel: '변경', cancelLabel: '유지' }
-            );
+            // 시스템 확인 대화상자로 폴더 변경 여부 확인
+            const shouldChange = await api.confirm({
+              title: '원본 폴더 변경',
+              message: '원본 폴더를 변경하시겠습니까?',
+              detail: `감지된 폴더: ${folderName}\n찾은 경로: ${foundPath}`,
+              okLabel: '변경',
+              cancelLabel: '유지'
+            });
 
             if (shouldChange) {
               handleSourcePathChange(foundPath);
@@ -405,7 +322,7 @@
       }
 
       if (effectiveSourcePath) {
-        const result = await invoke('find_files', { sourcePath: effectiveSourcePath, fileNames: files }) as FailedFile[];
+        const result = await api.findFiles(effectiveSourcePath, files);
         failedFiles = result;
         status = files.length + '개 파일 중 ' + result.filter(f => f.found).length + '개 찾음';
       } else {
@@ -413,9 +330,9 @@
         status = files.length + '개 파일 발견. 원본 폴더를 선택하세요.';
       }
     } catch (error) {
-      status = '오류: ' + error;
+      status = '오류: ' + errorMessage(error);
     } finally {
-      isProcessing = false;
+      finishProcessing();
     }
   }
 
@@ -433,18 +350,20 @@
     progress = 0;
     status = '백업 시작...';
     try {
-      const result = await invoke('backup_files', { sourcePath, backupPath, files: filesToBackup }) as { copied: number };
+      const result = await api.backupFiles(backupPath, $state.snapshot(filesToBackup));
       progress = 100;
-      status = '백업 완료: ' + result.copied + '개 파일';
+      status = result.failed > 0
+        ? `백업 완료: ${result.copied}개 파일 (실패 ${result.failed}개)`
+        : `백업 완료: ${result.copied}개 파일`;
       // 완료 후 잠시 100% 표시 후 리셋
       setTimeout(() => {
         progress = null;
       }, 1500);
     } catch (error) {
-      status = '백업 오류: ' + error;
+      status = '백업 오류: ' + errorMessage(error);
       progress = null;
     } finally {
-      isProcessing = false;
+      finishProcessing();
     }
   }
 
@@ -454,13 +373,16 @@
       return;
     }
     try {
-      await invoke('open_folder', { path: backupPath });
+      await api.openFolder(backupPath);
     } catch (error) {
-      status = '폴더 열기 오류: ' + error;
+      status = '폴더 열기 오류: ' + errorMessage(error);
     }
   }
 
 </script>
+
+<svelte:window ondragover={handleWindowDragOver} ondragleave={handleWindowDragLeave} ondrop={handleWindowDrop} />
+
 
 <div class="flex flex-col h-screen bg-gray-100">
   <header class="px-4 py-1.5 bg-white border-b border-gray-300 shadow-sm flex items-center justify-between">
