@@ -621,6 +621,23 @@ async fn hide_naver_works_webview(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 네이버 웍스 웹뷰를 닫지 않고 일시적으로 숨기거나 다시 표시
+///
+/// 자식 웹뷰는 별도의 네이티브 창으로 UI 웹뷰 위에 그려지기 때문에
+/// HTML 모달은 CSS z-index와 관계없이 그 아래에 가려진다.
+/// 모달이 떠 있는 동안 웹뷰를 숨겨 모달이 보이도록 한다. (페이지 상태는 유지)
+#[tauri::command]
+async fn set_naver_works_hidden(app: tauri::AppHandle, hidden: bool) -> Result<(), String> {
+    if let Some(webview) = app.get_webview("naver-works") {
+        if hidden {
+            webview.hide().map_err(|e| e.to_string())?;
+        } else {
+            webview.show().map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn get_naver_works_visibility(app: tauri::AppHandle) -> bool {
     let state = app.state::<Mutex<NaverWorksState>>();
@@ -687,15 +704,13 @@ pub fn run() {
             let _ = window.restore_state(StateFlags::all());
 
             // UI 웹뷰 생성 (처음에는 전체 크기)
+            // inner_size()는 물리 픽셀이므로 그대로 PhysicalSize로 전달
+            // (LogicalSize로 감싸면 배율 150%/200% 환경에서 웹뷰가 창보다 커짐)
             let window_size = window.inner_size()?;
             let ui_webview = WebviewBuilder::new("main", WebviewUrl::App("index.html".into()))
                 .auto_resize();
 
-            window.add_child(
-                ui_webview,
-                LogicalPosition::new(0, 0),
-                LogicalSize::new(window_size.width, window_size.height),
-            )?;
+            window.add_child(ui_webview, LogicalPosition::new(0, 0), window_size)?;
 
             Ok(())
         })
@@ -711,6 +726,7 @@ pub fn run() {
             save_settings,
             show_naver_works_webview,
             hide_naver_works_webview,
+            set_naver_works_hidden,
             get_naver_works_visibility,
             update_naver_works_bounds,
             simulate_webview_drop,

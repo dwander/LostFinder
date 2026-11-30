@@ -65,6 +65,13 @@
   // Derived
   let foundFiles = $derived(failedFiles.filter(f => f.found));
 
+  // 네이버 웍스 웹뷰는 네이티브 자식 창이라 HTML 모달보다 항상 위에 그려짐
+  // → 사용법 팝업이 떠 있는 동안 웹뷰를 일시적으로 숨김
+  $effect(() => {
+    if (!naverWorksVisible) return;
+    invoke('set_naver_works_hidden', { hidden: showGuidePopup }).catch(console.error);
+  });
+
   // 웹뷰 영역 좌표 계산 및 전달
   function updateWebViewBounds() {
     if (!browserAreaRef || !naverWorksVisible) return;
