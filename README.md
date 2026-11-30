@@ -1,6 +1,6 @@
 # LostFinder
 
-네이버 웍스 드라이브에 폴더를 올리다 **업로드에 실패한 파일만** 원본 폴더에서 찾아 별도 폴더로 모아 주는 Windows 데스크톱 앱입니다.
+네이버 웍스 드라이브에 폴더를 올리다 **업로드에 실패한 파일만** 원본 폴더에서 찾아 별도 폴더로 모아 주는 Windows·macOS 데스크톱 앱입니다.
 
 사진 수백~수천 장을 올리다 몇 개가 실패하면, 보통은 "올리기 실패" 창의 파일명을 하나씩 보면서 원본 폴더를 뒤져야 합니다. LostFinder는 네이버 웍스를 앱 안에서 열어 두고, 실패 창이 뜨면 목록을 자동으로 읽어 원본 파일을 찾은 뒤 하위 폴더 구조 그대로 백업 폴더에 복사합니다.
 
@@ -15,10 +15,10 @@
 
 ## 동작 환경
 
-- Windows 10 / 11
-- Microsoft Edge WebView2 런타임 (Windows 11에는 기본 포함)
+- Windows 10 / 11 (x64)
+- macOS 13 Ventura 이상 (Apple Silicon, Intel)
 
-> WebView2 전용 기능(스크립트 실행, DevTools 프로토콜)을 사용하므로 macOS·Linux에서는 핵심 기능이 동작하지 않습니다.
+두 OS 모두 앱에 들어 있는 Chromium으로 네이버 웍스를 띄웁니다. 네이버 웍스가 PC 웹으로 공식 지원하는 엔진(Chrome·Edge)과 같으므로, OS와 관계없이 화면과 동작이 같습니다. 별도 런타임 설치는 필요 없습니다.
 
 ## 빠른 사용법
 
@@ -34,8 +34,9 @@
 
 ```bash
 npm install
-npm run tauri dev     # 개발 모드 실행
-npm run tauri build   # 설치 파일 빌드
+npm run dev        # 개발 모드 실행 (Vite + Electron)
+npm run dist:mac   # macOS 설치 파일 (.dmg)
+npm run dist:win   # Windows 설치 파일 (.exe)
 ```
 
 개발 환경 구성, 검사 명령, 디버깅 방법은 [개발 가이드](docs/development.md)에 정리되어 있습니다.
@@ -47,7 +48,8 @@ npm run tauri build   # 설치 파일 빌드
 | [사용자 가이드](docs/user-guide.md) | 앱 사용자 | 화면 구성, 사용 흐름, 파일 찾기·백업 규칙, 문제 해결 |
 | [아키텍처](docs/architecture.md) | 개발자 | 창·웹뷰 구성, 주요 동작 흐름, 네이버 웍스 DOM 의존성, 커맨드·이벤트 목록 |
 | [개발 가이드](docs/development.md) | 개발자 | 환경 구성, 실행·검사·빌드, 디버깅, 릴리스, 알려진 기술 부채 |
+| [기술 스택 재검토 보고서](reports/LostFinder%20크로스플랫폼%20기술%20스택%20재검토.md) | 개발자 | Electron을 고른 근거 (Tauri·Wails·CEF 등 비교) |
 
 ## 기술 스택
 
-Tauri 2 (Rust) · SvelteKit + Svelte 5 · TypeScript · Tailwind CSS 4 · WebView2
+Electron 45 · SvelteKit + Svelte 5 · TypeScript · Tailwind CSS 4 · electron-builder
