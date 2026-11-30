@@ -1,0 +1,8 @@
+# 줄바꿈 정규화: 저장소와 작업 트리 모두 LF로 통일
+# (OS·에디터·git autocrlf 설정과 관계없이 동일하게 동작)
+* text=auto eol=lf
+
+# 바이너리 파일: 줄바꿈 변환과 텍스트 diff 제외
+*.png  binary
+*.ico  binary
+*.icns binary
