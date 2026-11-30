@@ -1,7 +1,53 @@
-# Tauri + SvelteKit + TypeScript
+# LostFinder
 
-This template should help get you started developing with Tauri, SvelteKit and TypeScript in Vite.
+네이버 웍스 드라이브에 폴더를 올리다 **업로드에 실패한 파일만** 원본 폴더에서 찾아 별도 폴더로 모아 주는 Windows 데스크톱 앱입니다.
 
-## Recommended IDE Setup
+사진 수백~수천 장을 올리다 몇 개가 실패하면, 보통은 "올리기 실패" 창의 파일명을 하나씩 보면서 원본 폴더를 뒤져야 합니다. LostFinder는 네이버 웍스를 앱 안에서 열어 두고, 실패 창이 뜨면 목록을 자동으로 읽어 원본 파일을 찾은 뒤 하위 폴더 구조 그대로 백업 폴더에 복사합니다.
 
-[VS Code](https://code.visualstudio.com/) + [Svelte](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer).
+## 주요 기능
+
+- **네이버 웍스 내장** — 앱 안에서 네이버 웍스 드라이브를 열고 그대로 업로드합니다.
+- **드래그앤드롭 한 번으로 준비 끝** — 폴더를 네이버 웍스 영역에 끌어다 놓으면 업로드가 시작되고, 같은 폴더가 원본 폴더로 자동 지정됩니다.
+- **실패 자동 감지** — "올리기 실패" 창이 열리면 실패 파일 목록과 대상 폴더명을 자동으로 읽어 옵니다.
+- **원본 파일 찾기** — 원본 폴더 하위 전체에서 같은 이름의 파일을 찾아 `찾음` / `없음`으로 표시합니다.
+- **구조 유지 백업** — 찾은 파일을 원본 폴더 기준 상대 경로 그대로 백업 폴더에 복사합니다. 기본 백업 폴더는 `<원본 폴더>_backup`입니다.
+- **설정 기억** — 접속 URL, 폴더 경로, 창 위치·크기를 다음 실행 때도 유지합니다.
+
+## 동작 환경
+
+- Windows 10 / 11
+- Microsoft Edge WebView2 런타임 (Windows 11에는 기본 포함)
+
+> WebView2 전용 기능(스크립트 실행, DevTools 프로토콜)을 사용하므로 macOS·Linux에서는 핵심 기능이 동작하지 않습니다.
+
+## 빠른 사용법
+
+1. 네이버 웍스 접속 URL을 입력하고 **네이버 웍스 열기**를 누릅니다.
+2. 업로드할 폴더를 네이버 웍스 영역에 끌어다 놓습니다. → 업로드 시작 + 원본 폴더 자동 지정
+3. 실패가 생기면 네이버 웍스에서 실패 항목을 눌러 **올리기 실패** 창을 엽니다. → 목록 자동 추출
+4. 오른쪽 목록에서 `찾음` 여부를 확인하고 **백업 실행**을 누릅니다.
+5. **백업 폴더 열기**로 결과를 확인합니다.
+
+자세한 내용은 [사용자 가이드](docs/user-guide.md)를 참고하세요. 앱 오른쪽 위 `?` 버튼으로도 사용법을 볼 수 있습니다.
+
+## 개발
+
+```bash
+npm install
+npm run tauri dev     # 개발 모드 실행
+npm run tauri build   # 설치 파일 빌드
+```
+
+개발 환경 구성, 검사 명령, 디버깅 방법은 [개발 가이드](docs/development.md)에 정리되어 있습니다.
+
+## 문서
+
+| 문서 | 대상 | 내용 |
+|------|------|------|
+| [사용자 가이드](docs/user-guide.md) | 앱 사용자 | 화면 구성, 사용 흐름, 파일 찾기·백업 규칙, 문제 해결 |
+| [아키텍처](docs/architecture.md) | 개발자 | 창·웹뷰 구성, 주요 동작 흐름, 네이버 웍스 DOM 의존성, 커맨드·이벤트 목록 |
+| [개발 가이드](docs/development.md) | 개발자 | 환경 구성, 실행·검사·빌드, 디버깅, 릴리스, 알려진 기술 부채 |
+
+## 기술 스택
+
+Tauri 2 (Rust) · SvelteKit + Svelte 5 · TypeScript · Tailwind CSS 4 · WebView2
