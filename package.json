@@ -13,7 +13,8 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc -p electron/tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "dist": "npm run build && electron-builder",
-    "dist:mac": "npm run build && electron-builder --mac",
+    "dist:mac": "npm run build && node scripts/dist-mac.mjs",
+    "dist:mac:notarize": "npm run build && node scripts/dist-mac.mjs --notarize",
     "dist:win": "npm run build && electron-builder --win"
   },
   "license": "MIT",

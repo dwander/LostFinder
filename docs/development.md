@@ -59,23 +59,43 @@ npm run check   # svelte-check (UI) + tsc (electron/)
 ## 빌드와 릴리스
 
 ```bash
-npm run dist:mac   # macOS: release/LostFinder-<버전>-mac-{arm64,x64}.dmg
-npm run dist:win   # Windows: release/LostFinder-<버전>-win-x64-setup.exe
-npm run dist       # 현재 OS용
+npm run dist:mac            # macOS: 서명된 DMG (공증 없음) — 테스트용
+npm run dist:mac:notarize   # macOS: 서명 + 공증 + 스테이플 — 배포용 (수 분 소요)
+npm run dist:win            # Windows: release/LostFinder-<버전>-win-x64-setup.exe
 ```
 
-설정은 `electron-builder.yml`에 있습니다. 런타임 npm 의존성이 없으므로 패키지에는 `build/`, `dist-electron/`, `package.json`만 들어갑니다.
+결과물은 `release/LostFinder-<버전>-mac-{arm64,x64}.dmg`입니다. 한 아키텍처만 만들려면 `npm run dist:mac -- --arch=arm64`처럼 넘깁니다(`arm64 | x64 | all`, 기본 `all`).
+
+설정은 `electron-builder.yml`에 있습니다. 런타임 npm 의존성이 없으므로 패키지에는 `build/`, `dist-electron/`, `package.json`만 들어갑니다. 자동 업데이트를 쓰지 않으므로 `latest*.yml`·blockmap은 만들지 않습니다.
 
 - **Windows 설치 파일은 macOS에서도 만들 수 있습니다**(Wine 불필요). 다만 실행 확인은 Windows에서 해야 합니다.
 - Windows 설치 파일은 사용자 단위 설치(관리자 권한 불필요)이고 설치 위치를 바꿀 수 있습니다.
 
 ### macOS 서명과 공증
 
-다른 Mac에 배포하려면 Developer ID 서명과 공증이 필요합니다. 서명하지 않은 앱은 다른 Mac에서 "손상된 앱"으로 표시됩니다.
+macOS 패키징은 `scripts/dist-mac.mjs`가 맡고, 서명·공증 방식은 **PiCell One(`picell-gpui/build_app.sh`)과 같습니다**. 같은 인증서와 공증 자격증명을 그대로 씁니다.
 
-- 키체인에 `Developer ID Application` 인증서가 있으면 `npm run dist:mac`이 자동으로 서명합니다. (`hardenedRuntime: true`)
-- 공증은 `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` 환경 변수를 지정한 뒤 빌드합니다. 자세한 내용은 [electron-builder 코드 서명 문서](https://www.electron.build/code-signing-mac)를 참고하세요.
-- 내 Mac에서만 확인하는 빌드는 `CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist:mac`으로 서명을 건너뛸 수 있습니다(키체인 암호 창이 뜨지 않음).
+| 항목 | 출처 | 없으면 |
+|------|------|--------|
+| 서명 인증서 | `CODESIGN_IDENTITY` 환경 변수 (`"Developer ID Application: 이름 (팀ID)"`, 셸 프로필에 export) | 애드혹(`-`) 서명 — 이 Mac에서만 실행 가능 |
+| 공증 자격증명 | 키체인 프로필 `picell-notary` (`NOTARY_PROFILE`로 변경) | `--notarize` 시 오류와 등록 방법 안내 |
+
+처리 순서:
+
+1. electron-builder가 앱을 **Hardened Runtime + 타임스탬프**로 서명합니다. 엔타이틀먼트는 electron-builder 기본값(JIT, 서명 안 된 실행 메모리, 라이브러리 검증 해제 — Electron 필수 항목)입니다.
+2. **DMG 안의 앱** 서명을 검증합니다(`codesign --verify --deep --strict`, Developer ID·Hardened Runtime·타임스탬프 확인). `release/mac*/` 폴더가 아니라 실제로 배포되는 DMG 내용을 봅니다.
+3. DMG를 같은 인증서로 서명합니다.
+4. `--notarize`일 때만 DMG를 `xcrun notarytool submit --wait`로 공증하고, `Accepted`이면 티켓을 스테이플한 뒤 `spctl`로 Gatekeeper 통과를 확인합니다. DMG 공증에 안의 앱도 포함되므로 DMG에서 꺼낸 앱도 통과합니다.
+
+**소요 시간** (Apple Silicon, 2026-11 실측) — 서명 + DMG가 아키텍처당 약 45초, 공증(업로드 → 애플 검사 → 스테이플)이 약 1분입니다. 공증은 애플 서버 상황에 따라 더 걸릴 수 있습니다. 서명이 아키텍처당 수 분씩 걸린다면 `electron-builder.yml`의 `mac.signIgnore`가 빠졌는지 확인하세요. 이 설정이 없으면 osx-sign이 `.pak` 등 리소스 파일 200여 개를 하나씩 타임스탬프 서명합니다(1개 약 1.1초).
+
+공증 자격증명 프로필이 없는 Mac에서는 한 번 등록합니다.
+
+```bash
+xcrun notarytool store-credentials picell-notary --apple-id <애플ID> --team-id <팀ID> --password <앱 암호>
+```
+
+공증이 거부되면 스크립트가 출력하는 `xcrun notarytool log <제출 ID> --keychain-profile picell-notary`로 사유를 확인하세요.
 
 Windows 코드 서명은 설정되어 있지 않습니다. 서명하지 않은 설치 파일은 SmartScreen 경고가 뜹니다.
 

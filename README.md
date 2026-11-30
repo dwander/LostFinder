@@ -35,8 +35,9 @@
 ```bash
 npm install
 npm run dev        # 개발 모드 실행 (Vite + Electron)
-npm run dist:mac   # macOS 설치 파일 (.dmg)
-npm run dist:win   # Windows 설치 파일 (.exe)
+npm run dist:mac            # macOS 설치 파일 (.dmg, 서명)
+npm run dist:mac:notarize   # macOS 배포용 (서명 + 공증)
+npm run dist:win            # Windows 설치 파일 (.exe)
 ```
 
 개발 환경 구성, 검사 명령, 디버깅 방법은 [개발 가이드](docs/development.md)에 정리되어 있습니다.

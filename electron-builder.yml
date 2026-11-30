@@ -15,17 +15,28 @@ files:
 
 asar: true
 
+# 자동 업데이트를 쓰지 않는다 (app-update.yml·latest*.yml 을 만들지 않음)
+publish: null
+
+# macOS 빌드는 scripts/dist-mac.mjs 가 이 설정에 서명 인증서(CODESIGN_IDENTITY)와 아키텍처를 넘겨 실행한다.
+# 서명·공증 방침은 그 스크립트 머리말 참고 (PiCell One 과 같음).
 mac:
-  target:
-    - target: dmg
-      arch: [arm64, x64]
+  target: dmg
   icon: resources/icon.icns
   category: public.app-category.utilities
-  # 배포용 서명·공증은 CSC_NAME / APPLE_ID 등 환경 변수로 지정한다. (docs/development.md 참고)
+  # 공증의 필수 조건. 엔타이틀먼트는 electron-builder 기본값(JIT·라이브러리 검증 해제 등 Electron 필수 항목)
   hardenedRuntime: true
+  # 실행 파일(Mach-O)이 아닌 리소스는 개별 서명하지 않는다.
+  # osx-sign 은 '바이너리처럼 보이는' 파일을 전부 하나씩 타임스탬프 서명한다(1개 ≈ 1.1초, 애플 타임스탬프
+  # 서버 왕복). 앱 안 242개 중 Mach-O 는 14개뿐이고 나머지는 .pak(언어 팩 223개) 등이라 아키텍처당 약 4분이
+  # 낭비됐다. 리소스는 담긴 번들의 CodeResources 봉인에 이미 포함되므로 공증·Gatekeeper 에 영향이 없다.
+  signIgnore:
+    - '\.(pak|dat|bin|nib|asar|icns)$'
 
 dmg:
   artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  # 빌드 뒤에 DMG 를 서명·스테이플하므로 미리 만든 blockmap 은 맞지 않게 된다 — 만들지 않는다
+  writeUpdateInfo: false
 
 win:
   target:
